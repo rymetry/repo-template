@@ -93,7 +93,7 @@ mutator は Node.js 24 以上と、Vitest・Jest・Bun のいずれかのテス�
 - `.github/dependabot.yml` の npm の設定
 - `.github/workflows/ci.yml` の pnpm 以降の手順(`check` というジョブ名は、ブランチ保護の必須チェックなので変えない)
 - `.github/workflows/dependabot-auto-merge.yml` の写しを直す 5 つの手順と、承認・マージの条件のうち `@mizchi/mutator` の部分
-- `AGENTS.md` の `mutator`・`mutation-test-loop` への言及
+- `AGENTS.md` のコマンド例にある `Mutation` の行
 
 ## 含まれるファイル
 
