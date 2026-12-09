@@ -31,22 +31,13 @@ bash .github/scripts/setup-repo.sh
 | **不要機能** | Projects / Discussions / Wiki を OFF |
 | **ブランチ自動削除** | マージ後に自動削除 |
 
-### 3. 依存とプラグインを入れる
+### 3. 依存パッケージをインストールする
 
 ```bash
 pnpm install
 ```
 
-[必要なプラグイン](#必要なプラグイン)を、使うエージェントに入れてください。
-
-### 4. アーキテクチャを決める
-
-エージェントに次のどちらかを伝えます。決まった構成は `docs/architecture/overview.md` に記録されます(手順は `deciding-architecture` スキル)。
-
-- 別のスレッドで作ったプランがある場合: プランを渡す。エージェントがプランを `docs/plans/` に保存し、プランで決まっていない点だけを確認します。構成の承認を得てから土台を作ります。公開リポジトリでは、保存したプランも公開されます。
-- プランがない場合: 作りたいものを相談する。
-
-### 5. README と AGENTS.md を書き換える
+### 4. README と AGENTS.md を書き換える
 
 - このファイルをプロジェクト固有の内容に置き換えてください。
 - `AGENTS.md` にプロジェクト概要とコマンドを記載してください。
@@ -65,24 +56,14 @@ pnpm install
 - Codex の hook は、プロジェクトを信頼し、`/hooks` で各 hook を承認すると有効になります。
 - コマンド実行前の hook は、どのエージェントでも `jq` が必要です。`jq` がないと、`git push` を含むコマンドの実行を止めます(`jq` を入れるコマンドなどは通します)。
 - Antigravity に配線しているのはコマンド実行前の検査だけで、コンフリクトマーカーの検出は Claude Code と Codex で動きます。
-- Claude Code 固有の指示は `CLAUDE.md` の取り込み行の下に書きます。
 - 別のエージェントをつなぐときは、そのエージェントの設定ファイルから `.agents/hooks/` のスクリプトを呼びます。終了コード 2 でブロックできるなら `pre-tool-use-policy.sh` を、標準出力の JSON で可否を受け取るなら `pre-tool-use-json-decision.sh` を使います。後者が読める入力は Antigravity の形(`toolCall.args.CommandLine`)だけで、形が違うとすべてのコマンドを拒否するため、スクリプトにその形を足し、`self-test.sh` にケースを足してください。
 - `.claude/skills/` はシンボリックリンクです。Windows では、clone する前に Git の `core.symlinks` を有効にしてください(開発者モードか管理者権限が必要です)。無効のままだとリンクがテキストファイルになり、Claude Code がスキルを読めず、`sync-skills.sh` も失敗します。
-
-### 必要なプラグイン
-
-| プラグイン | 用途 | 対象 | 導入 |
-|---|---|---|---|
-| [ponytail](https://github.com/DietrichGebert/ponytail) | 実装とセルフレビューの方針(`ponytail`、`ponytail-review`) | すべてのエージェント | [INSTALL.md](https://github.com/DietrichGebert/ponytail/blob/main/INSTALL.md) |
-| pr-review-toolkit | `change-review` スキルの担当エージェント | Claude Code | `/plugin install pr-review-toolkit@claude-plugins-official` |
 
 ### スキル
 
 | スキル | 内容 | 出どころ |
 |---|---|---|
 | `writing-tests` | テストコードの書き方と、生き残りやすい変異の型 | このリポジトリ |
-| `change-review` | レビューの担当・報告の基準・指摘の判断 | このリポジトリ |
-| `deciding-architecture` | 構成を決める・変えるときの手順と、境界の原則の初期値 | このリポジトリ |
 | `mutator` | 変異テストの導入・実行・結果の読み方 | [`@mizchi/mutator`](https://github.com/mizchi/mutator) の写し |
 | `mutation-test-loop` | 生き残った変異をテストで埋める手順 | 同上 |
 
@@ -118,12 +99,10 @@ mutator は Node.js 24 以上と、Vitest・Jest・Bun のいずれかのテス�
 
 ```
 AGENTS.md                              # AI エージェント共通のルール(正本)
-CLAUDE.md                              # AGENTS.md の取り込み + Claude Code 固有の指示
+CLAUDE.md                              # Claude Code 用に AGENTS.md を取り込む
 .agents/
   skills/                              # スキルの正本
     writing-tests/
-    change-review/
-    deciding-architecture/
     mutator/                           # @mizchi/mutator の写し
     mutation-test-loop/                # 同上
   hooks/
@@ -150,8 +129,6 @@ CLAUDE.md                              # AGENTS.md の取り込み + Claude Code
   scripts/
     setup-repo.sh                      # GitHub 設定自動化スクリプト
     sync-skills.sh                     # パッケージ同梱のスキルを写す
-docs/
-  architecture/overview.md             # 構成と判断の記録(雛形)
 package.json                           # mutator(変異テスト)
 pnpm-lock.yaml
 LICENSE                                # MIT License(英語 + 日本語)
