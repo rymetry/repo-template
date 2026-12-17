@@ -1,5 +1,5 @@
 ---
-name: writing-unit-tests
+name: unit-integration-tests
 description: 単体テスト・結合テストを書く・直す・レビューするときの指針。テストの追加、失敗の修正、検証漏れの補完、変異テストで生き残った変異への対応に使う。E2E テストは対象外。
 ---
 

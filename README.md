@@ -63,7 +63,7 @@ pnpm install
 
 | スキル | 内容 | 出どころ |
 |---|---|---|
-| `writing-unit-tests` | 単体テスト・結合テストの書き方と、生き残りやすい変異の型 | このリポジトリ |
+| `unit-integration-tests` | 単体テスト・結合テストの書き方と、生き残りやすい変異の型 | このリポジトリ |
 | `mutator` | 変異テストの導入・実行・結果の読み方 | [`@mizchi/mutator`](https://github.com/mizchi/mutator) の写し |
 | `mutation-test-loop` | 生き残った変異をテストで埋める手順 | 同上 |
 
@@ -102,7 +102,7 @@ AGENTS.md                              # AI エージェント共通のルール
 CLAUDE.md                              # Claude Code 用に AGENTS.md を取り込む
 .agents/
   skills/                              # スキルの正本
-    writing-unit-tests/
+    unit-integration-tests/
     mutator/                           # @mizchi/mutator の写し
     mutation-test-loop/                # 同上
   hooks/
