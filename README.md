@@ -40,7 +40,7 @@ pnpm install
 ### 4. README と AGENTS.md を書き換える
 
 - このファイルをプロジェクト固有の内容に置き換えてください。
-- `AGENTS.md` にプロジェクト概要とコマンドを記載してください。
+- `AGENTS.md` にプロジェクト概要と、必須検証・追加検証のコマンドと実行条件を記載してください。
 
 ## AI エージェント
 
@@ -63,7 +63,7 @@ pnpm install
 
 | スキル | 内容 | 出どころ |
 |---|---|---|
-| `writing-unit-tests` | テストコードの書き方と、生き残りやすい変異の型 | このリポジトリ |
+| `writing-unit-tests` | 単体テスト・結合テストの書き方と、生き残りやすい変異の型 | このリポジトリ |
 | `mutator` | 変異テストの導入・実行・結果の読み方 | [`@mizchi/mutator`](https://github.com/mizchi/mutator) の写し |
 | `mutation-test-loop` | 生き残った変異をテストで埋める手順 | 同上 |
 
@@ -93,7 +93,7 @@ mutator は Node.js 24 以上と、Vitest・Jest・Bun のいずれかのテス�
 - `.github/dependabot.yml` の npm の設定
 - `.github/workflows/ci.yml` の pnpm 以降の手順(`check` というジョブ名は、ブランチ保護の必須チェックなので変えない)
 - `.github/workflows/dependabot-auto-merge.yml` の写しを直す 5 つの手順と、承認・マージの条件のうち `@mizchi/mutator` の部分
-- `AGENTS.md` のコマンド例にある `Mutation` の行
+- `AGENTS.md` のコマンド例にある `Mutation` の行（ほかに追加検証がなければ「追加検証」の見出しと表も削除）
 
 ## 含まれるファイル
 
