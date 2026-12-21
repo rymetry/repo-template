@@ -46,5 +46,5 @@ if [[ ! -f "$target" ]] || ! cmp -s "$source_hook" "$target"; then
     '以前の正本のコピーなら、差分を確認して退避し、再実行してください。別の hook なら退避し、退避した hook と .agents/hooks/pre-push に同じ標準入力を渡すよう手動で統合してください。'
 fi
 [[ -x "$target" ]] || unavailable "$target に実行権限がありません。" "内容を確認し、手動で chmod +x \"$target\" を実行してください。"
-[[ "$(git rev-parse --git-path hooks)" == "$hooks" ]] || unavailable "Git が $hooks を参照していません。core.hooksPath を確認してください。"
+[[ "$(git rev-parse --git-path hooks)" -ef "$hooks" ]] || unavailable "Git が $hooks を参照していません。core.hooksPath を確認してください。"
 echo "pre-push: 有効 ($target)"

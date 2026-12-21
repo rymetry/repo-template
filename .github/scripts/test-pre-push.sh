@@ -86,6 +86,7 @@ inactive 'ありません' --check
 bash "$installer"
 bash "$installer"
 bash "$installer" --check
+GIT_DIR=./.git bash "$installer" --check
 [[ -x "$hook" && ! -L "$hook" ]] && cmp "$source_hook" "$hook" || fail 'installed copy'
 
 allow refs/heads/feature "$release" origin feature
