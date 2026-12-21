@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script="$(cd "$(dirname "$0")" && pwd)/setup-repo.sh"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export PATH="$tmp:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_ALLOW_PROTOCOL=file
+export events="$tmp/events"
+
+# URL の検査には実際の origin を使い、通信時だけローカルの bare に転送する。
+mkdir "$tmp/bin"
+cat >"$tmp/bin/git" <<'STUB'
+#!/usr/bin/env bash
+export PATH=${PATH#*:}
+if [[ "$1" == commit && "$fail" == before_commit ]]; then
+  echo changed >>LICENSE
+fi
+case "$1" in
+  ls-remote|push)
+    exec git -c "url.$remote/.insteadOf=https://github.com/owner/" \
+      -c "url.$remote/.insteadOf=git@github.local:owner/" \
+      -c "url.$remote/.insteadOf=ssh://git@github.local/owner/" "$@" ;;
+  *) exec git "$@" ;;
+esac
+STUB
+cat >"$tmp/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "auth status") exit 0 ;;
+  "repo view "*)
+    case "$*" in
+      *"--json url"*) echo "$fixture_url" ;;
+      *"--json nameWithOwner"*) echo "${fixture_url#https://*/}" ;;
+      *) exit 2 ;;
+    esac
+    exit 0 ;;
+  "api repos/owner/project --jq .owner.login") echo owner; exit 0 ;;
+  "repo edit owner/project "*)
+    setting=repository
+    echo "target https://$GH_HOST/$3" >>"$events" ;;
+  "api "*"/vulnerability-alerts"*) setting=alerts ;;
+  "api "*"-X PATCH repos/owner/project "*) setting=scanning ;;
+  "api "*"/actions/permissions/workflow"*) setting=actions ;;
+  "api "*"/branches/main/protection"*) setting=protection ;;
+  "pr create "*)
+    echo "$*" >>"$events"
+    while (( $# )); do
+      case "$1" in
+        --base|--head) printf '%s %q\n' "$1" "$2" >>"$events" ;;
+      esac
+      shift
+    done
+    exit 0 ;;
+  *) echo "想定外の gh 呼び出し: $*" >&2; exit 2 ;;
+esac
+if [[ "$fail" == concurrent && "$setting" == protection ]]; then
+  echo changed >>LICENSE
+fi
+echo "$*" >>"$events"
+[[ "$fail" != all && "$fail" != "$setting" ]]
+STUB
+chmod +x "$tmp/gh" "$tmp/bin/git"
+
+failures=0
+check() {
+  if ! "$@"; then
+    echo "FAIL $scenario: $*" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+for scenario in staged staged_again unstaged untracked ahead other_branch local_branch remote_branch \
+  push_other push_multiple gh_other gh_host invalid_url concurrent checkout before_commit commit \
+  success ssh unchanged repository alerts actions protection scanning all; do
+  cd "$tmp"
+  git init -q -b main "$scenario"
+  cd "$scenario"
+  git config user.name Tester
+  git config user.email test@example.org
+  echo '{{YEAR}} {{AUTHOR}}' >LICENSE
+  echo '[報告先](https://github.com/{{REPO}}/security/advisories/new) [参考](https://github.com/other/guide)' >SECURITY.md
+  echo original >other
+  case "$scenario" in
+    staged_again|unchanged)
+      echo '2020 owner' >LICENSE
+      echo 'https://github.com/owner/project/security' >SECURITY.md ;;
+  esac
+  git add LICENSE SECURITY.md other
+  git commit -qm initial
+  export remote="$tmp/$scenario-remotes" fixture_url=https://github.com/owner/project
+  git clone -q --bare . "$remote/project.git"
+  git remote add origin "$remote/project.git"
+  git fetch -q origin
+  git branch -q -u origin/main
+  git remote set-url origin https://github.com/owner/project.git
+  printf '%s\n' '#!/bin/sh' 'echo push >>"$events"' >.git/hooks/pre-push
+  chmod +x .git/hooks/pre-push
+
+  export fail=none
+  case "$scenario" in
+    staged|staged_again) echo changed >other; git add other ;;
+    unstaged) echo changed >>LICENSE ;;
+    untracked) echo new >new ;;
+    ahead) echo changed >other; git commit -qam local ;;
+    other_branch) git switch -qc feature ;;
+    local_branch|unchanged) git branch chore/setup-repo ;;
+    remote_branch) git --git-dir="$remote/project.git" branch chore/setup-repo ;;
+    push_other|push_multiple)
+      git clone -q --bare . "$remote/other.git"
+      if [[ "$scenario" == push_multiple ]]; then
+        git remote set-url --push origin https://github.com/owner/project.git
+      fi
+      git remote set-url --add --push origin https://github.com/owner/other.git ;;
+    gh_other) fixture_url=https://github.com/owner/other ;;
+    gh_host) fixture_url=https://github.local/owner/project ;;
+    invalid_url) git remote set-url --push origin https://private-marker@github.com/owner/project.git ;;
+    ssh)
+      fixture_url=https://github.local/owner/project
+      git remote set-url origin git@github.local:owner/project.git
+      git remote set-url --push origin ssh://git@github.local/owner/project.git ;;
+    checkout)
+      printf '%s\n' '#!/bin/sh' 'echo changed >>LICENSE' >.git/hooks/post-checkout
+      chmod +x .git/hooks/post-checkout ;;
+    commit)
+      printf '%s\n' '#!/bin/sh' 'echo changed >>LICENSE' 'git add LICENSE' >.git/hooks/pre-commit
+      chmod +x .git/hooks/pre-commit ;;
+    before_commit|concurrent|repository|alerts|actions|protection|scanning|all) fail="$scenario" ;;
+  esac
+  before=$(git status --porcelain --branch)
+  head=$(git rev-parse HEAD)
+  : >"$events"
+  status=0
+  PATH="$tmp/bin:$PATH" bash "$script" >"$tmp/log" 2>&1 || status=$?
+
+  case "$scenario" in
+    success|scanning|ssh|before_commit)
+      check test "$status" = 0
+      check grep -Fxq '必須の GitHub 設定が完了しました。' "$tmp/log"
+      check grep -Fxq "target $fixture_url" "$events"
+      check test "$(git --git-dir="$remote/project.git" rev-parse main)" = "$head"
+      branch=$(git branch --show-current)
+      check test "$branch" = chore/setup-repo
+      check test "$(git --git-dir="$remote/project.git" rev-parse "refs/heads/$branch")" = "$(git rev-parse HEAD)"
+      check test "$(git rev-parse HEAD^)" = "$head"
+      check test "$(git diff --name-only "$head" HEAD)" = $'LICENSE\nSECURITY.md'
+      check test "$(git show HEAD:LICENSE)" = "$(date +%Y) owner"
+      check test "$(git show HEAD:SECURITY.md)" = \
+        "[報告先]($fixture_url/security/advisories/new) [参考](https://github.com/other/guide)"
+      check test "$(grep '^--base ' "$events")" = '--base main'
+      check test "$(grep '^--head ' "$events")" = "--head $branch"
+      if [[ "$scenario" == before_commit ]]; then
+        check grep -qx changed LICENSE
+      fi
+      if [[ "$scenario" == scanning ]]; then
+        check grep -q '任意.*Secret scanning.*Push protection' "$tmp/log"
+      fi
+      ;;
+    commit)
+      check test "$status" = 1
+      check grep -q '差分' "$tmp/log"
+      check grep -qx changed LICENSE
+      check test "$(grep -Ec '^(push|pr create )' "$events")" = 0 ;;
+    concurrent|checkout)
+      check test "$status" = 1
+      check grep -q '未コミット' "$tmp/log"
+      check test "$(cat LICENSE)" = $'{{YEAR}} {{AUTHOR}}\nchanged'
+      check test "$(git rev-parse HEAD)" = "$head"
+      check test "$(grep -Ec '^(push|pr create )' "$events")" = 0
+      ;;
+    *)
+      check test "$(git rev-parse HEAD)" = "$head"
+      check test "$(git status --porcelain --branch)" = "$before"
+      check test "$(grep -Ec '^(push|pr create )' "$events")" = 0
+      case "$scenario" in
+        unchanged)
+          check test "$status" = 0
+          check grep -q '/vulnerability-alerts' "$events" ;;
+        repository|alerts|actions|protection|all)
+          check test "$status" = 1
+          check grep -q '必須' "$tmp/log"
+          check grep -q '再実行' "$tmp/log"
+          check test "$(grep -Fc 'Setup complete!' "$tmp/log")" = 0
+          check test "$(grep -Fc '必須の GitHub 設定が完了しました。' "$tmp/log")" = 0
+          if [[ "$scenario" == all ]]; then
+            for item in 'Branch protection' 'リポジトリ設定' 'Dependabot alerts' 'Actions permissions'; do
+              check grep -q "必須.*$item" "$tmp/log"
+            done
+            check grep -q '任意.*Secret scanning.*Push protection' "$tmp/log"
+          fi ;;
+        *)
+          check test "$status" = 1
+          check test ! -s "$events"
+          case "$scenario" in
+            push_other|push_multiple|gh_other|gh_host|invalid_url)
+              check grep -q 'origin' "$tmp/log"
+              check test "$(grep -c private-marker "$tmp/log")" = 0 ;;
+            local_branch|remote_branch) check grep -q 'chore/setup-repo' "$tmp/log" ;;
+            ahead|other_branch) check grep -q 'main' "$tmp/log" ;;
+            *) check grep -q '未コミット' "$tmp/log" ;;
+          esac ;;
+      esac
+      ;;
+  esac
+done
+
+if (( failures )); then
+  echo "$failures 件の検査が失敗しました" >&2
+  exit 1
+fi
+echo 'setup-repo.sh の自己検査に成功しました'
