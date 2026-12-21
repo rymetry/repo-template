@@ -31,7 +31,8 @@ elif [[ $? != 1 ]]; then
 fi
 
 # 確認後に core.hooksPath が変わっても、共有の hooks ディレクトリには書き込まない。
-common=$(git rev-parse --git-common-dir) || unavailable 'Git の hooks ディレクトリを確認できません。'
+common=$(git rev-parse --git-common-dir && printf x) || unavailable 'Git の hooks ディレクトリを確認できません。'
+common=${common%$'\nx'}
 hooks=$common/hooks
 target=$hooks/pre-push
 [[ -f "$source_hook" && ! -L "$source_hook" ]] || unavailable "正本 $source_hook が通常ファイルではありません。"

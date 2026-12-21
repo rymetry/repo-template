@@ -210,4 +210,12 @@ git clone -q "$tmp/clone" "$tmp/clone"$'\n'
 cd "$tmp/clone"$'\n'
 bash "$installer"
 [[ -x .git/hooks/pre-push ]] || fail 'installed in another clone'
+
+# bare リポジトリの worktree でも、名前の末尾の改行を保つ。
+git clone -q --bare "$tmp/clone" "$tmp/bare"
+git clone -q --bare "$tmp/clone" "$tmp/bare"$'\n'
+git -C "$tmp/bare"$'\n' worktree add -q --detach "$tmp/bare-worktree" HEAD
+cd "$tmp/bare-worktree"
+bash "$installer"
+[[ -x "$tmp/bare"$'\n'/hooks/pre-push && ! -e "$tmp/bare/hooks/pre-push" ]] || fail 'installed in another bare repository'
 echo 'pre-push の自己検査に成功しました'
