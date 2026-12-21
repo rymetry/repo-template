@@ -22,6 +22,10 @@ esac
 # $(...) は末尾の改行を除くため、改行で終わる名前を x で保つ。
 root=$(git rev-parse --show-toplevel && printf x) || unavailable 'リポジトリのルートを確認できません。'
 root=${root%$'\nx'}
+# Git 管理外の写しから実行すると、写しを含む外側のリポジトリのルートが返る。
+[[ "$root" -ef "$(dirname "$0")/../.." ]] ||
+  unavailable 'このスクリプトは、対象のリポジトリの .github/scripts/ にありません。' \
+    '対象のリポジトリのルートで、bash .github/scripts/install-pre-push.sh を実行してください。'
 cd "$root" || unavailable 'リポジトリのルートに移動できません。'
 if git config --get core.hooksPath >/dev/null; then
   unavailable 'core.hooksPath が設定されています。' \
@@ -42,7 +46,7 @@ if [[ ! -e "$target" ]]; then
   [[ $# == 0 ]] || unavailable "$target がありません。"
   (
     # 移動後に確認し、途中で hooks がリンクに替わってもリンク先に書き込まない。
-    cd "$common" && mkdir -p hooks && cd ./hooks && [[ .. -ef "$OLDPWD" ]] || exit 1
+    cd "$common" && mkdir -p hooks && cd ./hooks && [[ .. -ef "$OLDPWD" && ! -L ../hooks ]] || exit 1
     tmp=$(mktemp -d ./.install.XXXXXX) || exit 1
     trap 'rm -rf "$tmp"' EXIT
     # 並行して別の hook が作られても上書きしない。

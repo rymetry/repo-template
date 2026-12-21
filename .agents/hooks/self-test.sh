@@ -19,10 +19,11 @@ expect() {
   fi
 }
 
-sandbox="$(mktemp -d)"
+sandbox="$(mktemp -d)" || exit 1
 trap 'rm -rf "$sandbox"' EXIT
 repository="$sandbox/domain"
-git init -q "$repository"
+# 失敗したまま進むと、一時領域を含む外側のリポジトリを操作することがある。
+git init -q "$repository" || exit 1
 
 repository_root="$(cd "$hooks_dir/../.." && pwd)"
 git_root='$(git rev-parse --show-toplevel)'
@@ -100,5 +101,29 @@ expect 'stop-verify reports an unreadable index' "2||$check_failed" \
   "$(GIT_INDEX_FILE="$sandbox/bad-index" run_stop "$first_stop")"
 expect 'stop-verify reports a failed check on retry' "0|{\"systemMessage\":\"$check_failed\"}|" \
   "$(GIT_INDEX_FILE="$sandbox/bad-index" run_stop "$next_stop")"
+
+# 一時リポジトリの作成に失敗したら、一時領域を含む外側のリポジトリに触れずに終了すること。
+if [ -z "${SELF_TEST_INNER-}" ]; then
+  outer="$sandbox/outer"
+  git init -q "$outer" || exit 1
+  mkdir "$outer/tmp" "$sandbox/failing-init"
+  cat > "$sandbox/failing-init/git" <<EOF
+#!/bin/sh
+# Git と同じく、ディレクトリを作ってから失敗する。
+if [ "\$1" = init ]; then
+  for directory; do :; done
+  mkdir -p "\$directory"
+  exit 128
+fi
+exec "$(command -v git)" "\$@"
+EOF
+  cat > "$sandbox/failing-init/mktemp" <<EOF
+#!/bin/sh
+exec "$(command -v mktemp)" -d "$outer/tmp/XXXXXX"
+EOF
+  chmod +x "$sandbox/failing-init/"*
+  inner="$(SELF_TEST_INNER=1 PATH="$sandbox/failing-init:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)"
+  expect 'self-test stops if it cannot create a repository' '1||' "$?|$inner|$(git -C "$outer" ls-files)"
+fi
 
 [ "$failures" -eq 0 ]

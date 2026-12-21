@@ -200,15 +200,37 @@ PATH="$tmp/bin:$PATH" inactive '参照していません'
 # hooks がないと確認した直後に、共有先へのリンクが作られる場合を再現する。
 git clone -q --template= "$tmp/clone" "$tmp/link"
 cd "$tmp/link"
+real_mkdir=$(command -v mkdir)
 cat >"$tmp/bin/mkdir" <<EOF
 #!/bin/sh
 [ -e "$tmp/link/.git/hooks" ] || ln -s "$shared" "$tmp/link/.git/hooks"
-exec "$(command -v mkdir)" "\$@"
+exec "$real_mkdir" "\$@"
 EOF
 chmod +x "$tmp/bin/mkdir"
 rm "$tmp/bin/git"
 PATH="$tmp/bin:$PATH" inactive '作成できません'
 [[ -L .git/hooks && -z "$(ls -A "$shared")" ]] || fail 'installed through hooks link'
+
+# リンク先が同じ Git ディレクトリの中でも、書き込まない。
+git clone -q --template= "$tmp/clone" "$tmp/adjacent"
+cd "$tmp/adjacent"
+mkdir .git/adjacent
+cat >"$tmp/bin/mkdir" <<EOF
+#!/bin/sh
+[ -e "$tmp/adjacent/.git/hooks" ] || ln -s adjacent "$tmp/adjacent/.git/hooks"
+exec "$real_mkdir" "\$@"
+EOF
+PATH="$tmp/bin:$PATH" inactive '作成できません'
+[[ -L .git/hooks && -z "$(ls -A .git/adjacent)" ]] || fail 'installed through adjacent hooks link'
+
+# 正本を持つリポジトリの中にある Git 管理外の写しから、外側のリポジトリに導入しない。
+git clone -q "$tmp/clone" "$tmp/outer"
+mkdir -p "$tmp/outer/copy/.agents/hooks" "$tmp/outer/copy/.github/scripts"
+cd "$tmp/outer/copy"
+cp "../$source_hook" "$source_hook"
+cp "../$installer" "$installer"
+inactive '.github/scripts/ にありません'
+[[ ! -e ../.git/hooks/pre-push ]] || fail 'installed in the enclosing repository'
 
 # 末尾の改行だけが異なる clone が隣にあっても、対象の clone に導入する。
 git clone -q "$tmp/clone" "$tmp/clone"$'\n'
