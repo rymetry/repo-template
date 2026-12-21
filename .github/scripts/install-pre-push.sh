@@ -17,7 +17,10 @@ case "$#:${1-}" in
   *) echo '使い方: bash .github/scripts/install-pre-push.sh [--check]' >&2; exit 2 ;;
 esac
 
-cd "$(git rev-parse --show-toplevel)" || unavailable 'リポジトリのルートを確認できません。'
+# $(...) は末尾の改行を除くため、改行で終わる名前を x で保つ。
+root=$(git rev-parse --show-toplevel && printf x) || unavailable 'リポジトリのルートを確認できません。'
+root=${root%$'\nx'}
+cd "$root" || unavailable 'リポジトリのルートに移動できません。'
 if git config --get core.hooksPath >/dev/null; then
   unavailable 'core.hooksPath が設定されています。' \
     '既存の設定を保ち、指定先に .agents/hooks/pre-push を手動で導入してください。既存の hook があれば両方に同じ標準入力を渡してください。'

@@ -5,7 +5,9 @@ command -v gh >/dev/null 2>&1 || { echo "❌ gh CLI が必要です: https://cli
 gh auth status >/dev/null 2>&1 || { echo "❌ gh auth login を先に実行してください"; exit 1; }
 command -v git >/dev/null 2>&1 || { echo "❌ git が必要です"; exit 1; }
 
-cd "$(git rev-parse --show-toplevel)"
+# $(...) は末尾の改行を除くため、改行で終わる名前を x で保つ。
+root=$(git rev-parse --show-toplevel && printf x)
+cd "${root%$'\nx'}"
 repo_url=$(gh repo view --json url -q .url)
 if [[ ! "$repo_url" =~ ^https://([[:alnum:].-]+(:[0-9]+)?)/([[:alnum:]_.-]+/[[:alnum:]_.-]+)$ ]]; then
   echo "gh の対象リポジトリの URL を確認できません。" >&2

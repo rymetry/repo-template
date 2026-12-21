@@ -188,4 +188,10 @@ chmod +x "$tmp/bin/git"
 PATH="$tmp/bin:$PATH" inactive '参照していません'
 [[ "$(git config core.hooksPath)" == "$shared" ]] || fail 'core.hooksPath did not change during installation'
 [[ -z "$(ls -A "$shared")" ]] || fail 'installed in shared hooks directory'
+
+# 末尾の改行だけが異なる clone が隣にあっても、対象の clone に導入する。
+git clone -q "$tmp/clone" "$tmp/clone"$'\n'
+cd "$tmp/clone"$'\n'
+bash "$installer"
+[[ -x .git/hooks/pre-push ]] || fail 'installed in another clone'
 echo 'pre-push の自己検査に成功しました'

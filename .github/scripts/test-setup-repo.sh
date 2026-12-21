@@ -75,10 +75,13 @@ check() {
 
 for scenario in staged staged_again unstaged untracked ahead other_branch local_branch remote_branch \
   push_other push_multiple gh_other gh_host invalid_url concurrent checkout before_commit commit \
-  success ssh unchanged repository alerts actions protection scanning all; do
+  success newline ssh unchanged repository alerts actions protection scanning all; do
   cd "$tmp"
-  git init -q -b main "$scenario"
-  cd "$scenario"
+  directory=$scenario
+  # success の clone と末尾の改行だけが異なる名前にする。
+  if [[ "$scenario" == newline ]]; then directory=$'success\n'; fi
+  git init -q -b main "$directory"
+  cd "$directory"
   git config user.name Tester
   git config user.email test@example.org
   echo '{{YEAR}} {{AUTHOR}}' >LICENSE
@@ -142,7 +145,7 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
   PATH="$tmp/bin:$PATH" bash "$script" >"$tmp/log" 2>&1 || status=$?
 
   case "$scenario" in
-    success|scanning|ssh|before_commit)
+    success|newline|scanning|ssh|before_commit)
       check test "$status" = 0
       check grep -Fxq '必須の GitHub 設定が完了しました。' "$tmp/log"
       check grep -Fxq "target $fixture_url" "$events"
