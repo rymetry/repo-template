@@ -108,6 +108,11 @@ if printf 'HEAD %s %s %s' "$release" "$main" "$base" | "$hook" origin "$remote" 
   fail 'unterminated update line'
 fi
 grep -q '^pre-push: main' "$tmp/log" || fail 'unterminated update reason'
+sha256=$(printf '%064d' 0)
+if printf 'HEAD %s %s %s\n' "$sha256" "$main" "$sha256" | "$hook" origin "$remote" >"$tmp/log" 2>&1; then
+  fail 'SHA-256 update line'
+fi
+grep -q '^pre-push: main' "$tmp/log" || fail 'SHA-256 update reason'
 reject main origin "HEAD^{/publish release}:$main"
 git config remote.origin.push "refs/heads/feature:$main"
 reject main origin
@@ -210,6 +215,11 @@ git clone -q "$tmp/clone" "$tmp/clone"$'\n'
 cd "$tmp/clone"$'\n'
 bash "$installer"
 [[ -x .git/hooks/pre-push ]] || fail 'installed in another clone'
+
+# 正本へのリンクは、正本のないブランチで保護が外れるため有効とみなさない。
+ln -sf ../../.agents/hooks/pre-push .git/hooks/pre-push
+inactive 'シンボリックリンク' --check
+inactive 'シンボリックリンク'
 
 # bare リポジトリの worktree でも、名前の末尾の改行を保つ。
 git clone -q --bare "$tmp/clone" "$tmp/bare"
