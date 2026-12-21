@@ -92,6 +92,15 @@ expect_both allow "git push --force origin 'refs/heads/*:refs/heads/*' '^refs/he
 expect_both deny "git push origin +: '^refs/heads/feature'"
 expect_both deny "git push origin +: '^main'"
 expect_both deny 'git push origin +: # ^refs/heads/main'
+expect_both deny "git push -f origin '#123' main"
+expect_both deny 'git push -f origin "#123" main'
+expect_both allow "git push -f origin '#123' feature"
+expect_both deny "git push -f origin 'feat(1)' main"
+expect_both deny "git push -f origin 'feat>one' main"
+expect_both deny "git push -f -o '' origin main"
+expect_both deny "bash -lc 'git push -f origin main'"
+expect_both allow 'git push -f origin feature # main'
+expect_both deny $'git push -f origin feature # main\ngit push -f origin main'
 expect_both allow "git push -f origin '^refs/heads/main' ':'"
 expect_both deny "git push origin +feature:main '^refs/heads/feature'"
 expect_both allow 'git push --force-if-includes origin :'
@@ -108,10 +117,20 @@ expect_both deny 'git -c push.default=matching push -f origin'
 expect_both deny 'git -c Push.Default=matching push -f'
 expect_both allow 'git -c push.default=matching push -f origin feature'
 git -C "$repository" config push.default matching
+expect_both allow 'git push --force-with-lease=feature origin'
+expect_both allow 'git push --force-with-lease=refs/heads/feature:abc origin'
+expect_both deny 'git push --force-with-lease=main origin'
+expect_both deny 'git push --force-with-lease=refs/heads/main:abc origin'
+expect_both deny 'git push --force-with-lease=feature --force origin'
+expect_both deny 'git push --force-with-lease=feature origin +main'
 expect_both deny 'git push --force-with-lease origin'
 expect_both allow 'git push origin'
 expect_both allow 'git push -f --tags origin'
 expect_both deny 'git push -f --follow-tags origin'
+expect_both deny 'git push -f -o "ci.variable=MSG=ready now" origin'
+expect_both deny "git push -f --push-option='ci.variable=MSG=ready now' origin"
+expect_both deny 'git push -f -o ci.variable=MSG=ready\ now origin'
+expect_both allow 'git push -f -o "ci.variable=MSG=ready now" origin feature'
 expect_both allow 'git push -f origin HEAD'
 expect_both allow 'git -c push.default=current push -f origin'
 expect_both deny 'git push -f --recurse-submodules check origin'
@@ -140,6 +159,12 @@ git -C "$repository" config --unset-all remote.origin.push
 git -C "$repository" config branch.feature.remote origin
 git -C "$repository" config branch.feature.merge refs/heads/main
 git -C "$repository" config push.default upstream
+expect_both deny 'git push --force-with-lease origin feature'
+expect_both deny 'git push -f origin refs/heads/feature'
+expect_both allow 'git push -f origin feature:feature'
+expect_both allow 'git push -f origin +feature'
+expect_both allow 'git -c remote.origin.push=refs/heads/feature:refs/heads/review push -f origin feature'
+expect_both deny 'git -c remote.origin.push=refs/heads/other:refs/heads/review push -f origin feature'
 expect_both deny 'git push --force-with-lease origin'
 expect_both deny 'git push -f'
 expect_both allow 'git push --force-with-lease origin HEAD'
@@ -160,6 +185,51 @@ expect_both deny 'git -c remote.origin.push=+: push origin'
 git -C "$repository" config push.default current
 
 split_reason='Blocked: ブランチ切り替え後の宛先を確認できません。切り替えと force push を別々に実行してください。'
+# ブランチ名だけを渡すと、Git は設定から宛先と強制指定を補う。
+git -C "$repository" config remote.origin.push '+refs/heads/feature:refs/heads/main'
+expect_both deny 'git push origin feature'
+expect_both deny 'git push origin other feature'
+expect_both deny 'git push origin heads/feature'
+expect_both deny 'git push origin refs/heads/feature'
+expect_both allow 'git push origin feature:feature'
+expect_both allow 'git push origin +feature'
+expect_both allow 'git push origin HEAD'
+expect_both allow 'git push origin other'
+expect_both allow 'git push other feature'
+expect_both allow "git push origin feature '^refs/heads/main'"
+git -C "$repository" config remote.origin.push 'refs/heads/feature:refs/heads/main'
+expect_both allow 'git push origin feature'
+expect_both deny 'git push --force-with-lease origin feature'
+git -C "$repository" config remote.origin.push '+refs/heads/work/*:refs/heads/*'
+expect_both deny 'git push origin work/main'
+expect_both allow 'git push origin work/feature'
+git -C "$repository" config remote.origin.push 'refs/heads/*:refs/heads/review/*'
+expect_both allow 'git push -f origin main'
+git -C "$repository" config --unset-all remote.origin.push
+
+git -C "$repository" config remote.origin.mirror true
+expect_both deny 'git push origin'
+expect_both deny 'git push'
+expect_both allow 'git push other'
+expect_both allow 'git -c remote.origin.mirror=false push origin'
+git -C "$repository" config --unset remote.origin.mirror
+expect_both deny 'git -c remote.origin.mirror=yes push origin'
+
+git -C "$repository" config branch.feature.pushRemote origin
+git -C "$repository" config branch.main.pushRemote backup
+git -C "$repository" config remote.backup.push '+:'
+expect_both allow 'git push'
+expect_both deny 'git switch main && git push' "$split_reason"
+expect_both allow 'git switch main && git push origin'
+git -C "$repository" config --unset remote.backup.push
+git -C "$repository" config remote.backup.mirror true
+expect_both deny 'git checkout main && git push' "$split_reason"
+git -C "$repository" config remote.backup.mirror false
+expect_both allow 'git switch main && git push'
+git -C "$repository" config --remove-section branch.main
+git -C "$repository" config --remove-section branch.feature
+git -C "$repository" config --remove-section remote.backup
+
 expect_both deny 'git switch main && git push -f origin HEAD' "$split_reason"
 expect_both deny 'git checkout main; git push --force-with-lease' "$split_reason"
 expect_both allow 'git switch main && git push origin HEAD'
@@ -175,6 +245,7 @@ expect_both deny 'git -c push.default=current push -f origin main'
 expect_both deny '/usr/bin/git push -f origin main'
 expect_both deny 'git push -f 2>&1 origin main'
 expect_both deny 'echo "$(git push -f origin main)"'
+expect_both deny 'echo "$(git status)" && git push -f origin main'
 expect_both deny 'echo `git push -f origin main`'
 expect_both allow 'git push -f origin feature > main'
 expect_both allow 'git push origin main'
@@ -233,6 +304,12 @@ expect_both allow 'git push -f origin HEAD:refs/heads/feature'
 
 expect 'policy joins a command given as an array' "2 $blocked_reason" \
   "$(jq -cn '{tool_input: {command: ["git", "push", "-f", "origin", "main"]}}' |
+    result_of bash "$hooks_dir/pre-tool-use-policy.sh")"
+expect 'policy preserves a branch starting with # in an array' "2 $blocked_reason" \
+  "$(jq -cn '{tool_input: {command: ["git", "push", "-f", "origin", "#123", "main"]}}' |
+    result_of bash "$hooks_dir/pre-tool-use-policy.sh")"
+expect 'policy checks a shell command given as an array' "2 $blocked_reason" \
+  "$(jq -cn '{tool_input: {command: ["bash", "-lc", "git push -f origin main"]}}' |
     result_of bash "$hooks_dir/pre-tool-use-policy.sh")"
 expect 'policy allows an ordinary command given as an array' "$allowed" \
   "$(jq -cn '{tool_input: {command: ["ls", "-la"]}}' | result_of bash "$hooks_dir/pre-tool-use-policy.sh")"
