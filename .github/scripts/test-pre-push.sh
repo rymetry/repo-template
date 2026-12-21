@@ -170,4 +170,22 @@ for scenario in existing custom; do
   grep -q " refs/heads/$scenario " "$record" || fail "existing hook did not read stdin: $scenario"
 done
 [[ "$(git config core.hooksPath)" == custom-hooks ]] || fail 'changed core.hooksPath'
+
+# 未設定と確認した直後に core.hooksPath が変わる場合を再現する。
+shared="$tmp/shared"
+real_git=$(command -v git)
+git clone -q "$tmp/clone" "$tmp/race"
+cd "$tmp/race"
+mkdir "$shared" "$tmp/bin"
+cat >"$tmp/bin/git" <<EOF
+#!/bin/sh
+"$real_git" "\$@"
+status=\$?
+case "\$*" in *core.hooksPath*) "$real_git" config core.hooksPath "$shared" ;; esac
+exit "\$status"
+EOF
+chmod +x "$tmp/bin/git"
+PATH="$tmp/bin:$PATH" inactive '参照していません'
+[[ "$(git config core.hooksPath)" == "$shared" ]] || fail 'core.hooksPath did not change during installation'
+[[ -z "$(ls -A "$shared")" ]] || fail 'installed in shared hooks directory'
 echo 'pre-push の自己検査に成功しました'
