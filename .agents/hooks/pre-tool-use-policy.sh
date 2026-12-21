@@ -43,13 +43,60 @@ if ! { IFS= read -r -d '' cwd && IFS= read -r -d '' command_line; } < <(
     deny 'hook の入力を JSON として読めません。'
   fi
 
-  # jq が使えなくても導入作業は通す。パスや直前の発言は含めず、コマンドの文字列か配列だけを見る。
-  string='"([^"\\]|\\.)*"'
+  # jq の導入前は Bash だけで指定の階層をたどる。キーが重複する場合や読めない形式は拒否する。
+  string='"([^"\\[:cntrl:]]|\\(["\\/bfnrt]|u[[:xdigit:]]{4}))*"'
+  scalar="$string|null|true|false|-?(0|[1-9][0-9]*)([.][0-9]+)?([Ee][+-]?[0-9]+)?"
+  array="\\[[[:space:]]*($string([[:space:]]*,[[:space:]]*$string)*)?[[:space:]]*\\]"
   value="$string"
-  if [ "$field" = command ]; then value="$string|\\[($string|[[:space:],])*\\]"; fi
-  pattern="\"$field\"[[:space:]]*:[[:space:]]*($value)"
-  [[ $input =~ $pattern ]] || deny "$missing_command"
-  command_line=${BASH_REMATCH[1]}
+  if [ "$field" = command ]; then value="$string|$array"; fi
+
+  take() {
+    local pattern="^[[:space:]]*($1)[[:space:]]*"
+    [[ $input =~ $pattern ]] || return 1
+    input=${input:${#BASH_REMATCH[0]}}
+  }
+
+  # 引数は残りのキー。対象外のオブジェクトや配列は引数なしで読み飛ばす。
+  read_container() {
+    local key= seen=0 end='\}'
+    if [ "$#" -eq 0 ] && take '\['; then
+      end='\]'
+    else
+      take '\{' || deny "$missing_command"
+    fi
+    if take "$end"; then return; fi
+    while true; do
+      if [ "$end" = '\}' ]; then
+        take '"([^"\\[:cntrl:]]*)"[[:space:]]*:' || deny "$missing_command"
+        key=${BASH_REMATCH[2]}
+      fi
+      if [ "$#" -gt 0 ] && [ "$key" = "$1" ]; then
+        [ "$seen" = 0 ] || deny "$missing_command"
+        seen=1
+        if [ "$#" -gt 1 ]; then
+          read_container "${@:2}"
+        else
+          take "$value" || deny "$missing_command"
+          command_line=${BASH_REMATCH[1]}
+        fi
+      elif [[ $input == '{'* || $input == '['* ]]; then
+        read_container
+      else
+        take "$scalar" || deny "$missing_command"
+      fi
+      if take "$end"; then return; fi
+      take ',' || deny "$missing_command"
+    done
+  }
+
+  command_line=
+  if [ "$field" = command ]; then
+    read_container tool_input command
+  else
+    read_container toolCall args CommandLine
+  fi
+  # Unicode エスケープを含むコマンドは jq なしでは判定しない。
+  [[ -z $input && $command_line != *'\u'* ]] || deny "$missing_command"
   empty='^([][",[:space:]]|\\[ntr])*$'
   if [[ $command_line =~ $empty ]]; then deny "$missing_command"; fi
   if [[ $command_line == *git*push* ]]; then
@@ -63,11 +110,51 @@ command_line=${command_line//\"/}
 command_line=${command_line//\'/}
 [[ $command_line == *git*push* ]] || allow
 
+command_line=${command_line//'\*'/*}
 branch_changed=0
+split_reason='Blocked: ブランチ切り替え後の宛先を確認できません。切り替えと force push を別々に実行してください。'
+
+# 宛先省略時は remote.<name>.push が push.default より優先される。
+default_refspecs() {
+  local remote="$1" force="$2" branch= key settings mode remotes
+  shift 2
+  local query=("$@")
+  if [ -z "$remote" ]; then
+    branch="$(git -C "$cwd" branch --show-current)" || return 1
+    for key in "branch.$branch.pushRemote" remote.pushDefault "branch.$branch.remote"; do
+      remote="$("${query[@]}" config --get --default '' "$key")" || return 1
+      [ -z "$remote" ] || break
+    done
+    if [ -z "$remote" ]; then
+      remotes="$("${query[@]}" remote)" || return 1
+      case "$remotes" in ''|*$'\n'*) remote=origin ;; *) remote="$remotes" ;; esac
+    fi
+  fi
+
+  # 設定自体が + を含む場合は、コマンドに -f がなくても強制更新になる。
+  if settings="$("${query[@]}" config --get-all "remote.$remote.push")"; then
+    printf '%s\n' "$settings"
+    return
+  elif [ "$?" != 1 ]; then
+    return 1
+  fi
+  [ "$force" = 1 ] || return 0
+
+  mode="$("${query[@]}" config --get --default simple push.default)" || return 1
+  case "$mode" in
+    matching) echo : ;;
+    upstream|tracking)
+      branch="${branch:-$(git -C "$cwd" branch --show-current)}"
+      [ -n "$branch" ] || return 1
+      "${query[@]}" config --get --default HEAD "branch.$branch.merge"
+      ;;
+    *) echo HEAD ;;
+  esac
+}
 
 check_command() {
-  local state=start force=0 has_remote=0 push_default= word destination current_branch=
-  local refspecs=()
+  local state=start force=0 remote= repo_option= word destination current_branch= settings
+  local refspecs=() query=(git -C "$cwd")
   for word in "$@"; do
     case "$state" in
       start)
@@ -87,37 +174,53 @@ check_command() {
       git_config)
         # Git の設定名は大文字小文字を区別しない。
         shopt -s nocasematch
-        case "$word" in push.default=*) push_default=${word#*=} ;; esac
+        case "$word" in
+          push.default=*|remote.*.push=*|remote.pushdefault=*|branch.*.remote=*|branch.*.pushremote=*|branch.*.merge=*)
+            query+=(-c "$word") ;;
+        esac
         shopt -u nocasematch
         state=git
         ;;
       git_option_value) state=git ;;
+      repo_value) repo_option="$word"; state=push ;;
       push_option_value) state=push ;;
       push)
         case "$word" in
+          '#'*) break ;;
+          --force-if-includes) ;;
           --force*) force=1 ;;
           # --mirror は force なしでも上書きする。
           --all|--branches) refspecs+=('refs/heads/*') ;;
           --mirror) refspecs+=('+refs/*') ;;
           --tags) refspecs+=('refs/tags/*') ;;
-          -o|--push-option|--repo) state=push_option_value ;;
+          --repo) state=repo_value ;;
+          --repo=*) repo_option="${word#*=}" ;;
+          -o|--push-option|--recurse-submodules|--exec|--receive-pack) state=push_option_value ;;
           --*) ;;
           # -uf のようにまとめた短いオプションも見る。
           -*) case "$word" in *f*) force=1 ;; esac ;;
           *)
             # 最初の位置引数はリモートで、refspec はその後に続く。
-            if [ "$has_remote" = 0 ]; then has_remote=1; else refspecs+=("$word"); fi
+            if [ -z "$remote" ]; then remote="$word"; else refspecs+=("$word"); fi
             ;;
         esac
         ;;
     esac
   done
 
+  [ "$state" = push ] || return
   if [ "${#refspecs[@]}" = 0 ]; then
-    [ "$force" = 1 ] || return
-    push_default="${push_default:-$(git -C "$cwd" config --get push.default 2>/dev/null)}"
-    if [ "$push_default" = matching ]; then refspecs=(:); else refspecs=(HEAD); fi
+    if [ "$branch_changed" = 1 ] && [ "$force" = 1 ]; then deny "$split_reason"; fi
+    settings="$(default_refspecs "${remote:-$repo_option}" "$force" "${query[@]}" 2>/dev/null)" ||
+      deny 'Git の送信先を確認できません。リモートと宛先を明示してください。'
+    [ -n "$settings" ] || return
+    while IFS= read -r word; do refspecs+=("$word"); done <<<"$settings"
   fi
+
+  # 除外は指定順に関係なく、送信先の完全な参照名に対して適用される。
+  for word in "${refspecs[@]}"; do
+    if [[ $word == ^* && refs/heads/main == ${word#^} ]]; then return; fi
+  done
 
   # --force はすべての refspec に、先頭の + はその refspec だけに効く。
   for word in "${refspecs[@]}"; do
@@ -129,7 +232,7 @@ check_command() {
     case "$destination" in
       HEAD|@|*\$*)
         if [ "$branch_changed" = 1 ]; then
-          deny 'Blocked: ブランチ切り替え後の宛先を確認できません。切り替えと force push を別々に実行してください。'
+          deny "$split_reason"
         fi
         # 同名のタグがあると symbolic-ref --short は heads/main になる。ブランチが不明なら main とみなす。
         current_branch="${current_branch:-$(git -C "$cwd" branch --show-current 2>/dev/null)}"
