@@ -34,7 +34,9 @@ if ! { IFS= read -r -d '' cwd && IFS= read -r -d '' command_line; } < <(
      else .cwd end // ".") as $cwd |
     (if $field == "CommandLine" then .toolCall.args.CommandLine
      else .tool_input.command |
-       if type == "array" and all(.[]; type == "string") then join(" ") else . end
+       if type == "array" and all(.[]; type == "string") then
+         if any(.[]; test("\\S")) then @sh else "" end
+       else . end
      end) |
     $cwd, "\u0000", (if type == "string" then gsub("\\\\\n"; " ") else "" end), "\u0000"
   ' <<<"$input" 2>/dev/null
@@ -106,19 +108,54 @@ if ! { IFS= read -r -d '' cwd && IFS= read -r -d '' command_line; } < <(
 fi
 
 [[ $command_line =~ [^[:space:]] ]] || deny "$missing_command"
-command_line=${command_line//\"/}
-command_line=${command_line//\'/}
-[[ $command_line == *git*push* ]] || allow
+unquoted=${command_line//\"/}
+[[ ${unquoted//\'/} == *git*push* ]] || allow
 
-command_line=${command_line//'\*'/*}
 branch_changed=0
 split_reason='Blocked: ブランチ切り替え後の宛先を確認できません。切り替えと force push を別々に実行してください。'
 
-# 宛先省略時は remote.<name>.push が push.default より優先される。
-default_refspecs() {
-  local remote="$1" force="$2" branch= key settings mode remotes
-  shift 2
-  local query=("$@")
+# 送信元だけが指定された場合、Git は完全な参照名で最初に一致する設定を使う。
+map_source() {
+  local word="$1" settings="$2" mode="$3" ref spec src dst part
+  case "$word" in
+    refs/*) ref=$word ;;
+    heads/*|tags/*) ref="refs/$word" ;;
+    *) ref="refs/heads/$word" ;;
+  esac
+  while IFS= read -r spec; do
+    [[ $spec == *:* && $spec != : && $spec != +: ]] || continue
+    src=${spec#+}
+    src=${src%:*}
+    [[ $ref == $src ]] || continue
+    dst=${spec##*:}
+    if [[ $src == *'*'* ]]; then
+      part=${ref#"${src%%\**}"}
+      part=${part%"${src#*\*}"}
+      dst=${dst/\*/$part}
+    fi
+    if [[ $spec == +* ]]; then dst="+$dst"; fi
+    printf '%s\n' "$dst"
+    return
+  done <<<"$settings"
+
+  if [[ $mode == upstream || $mode == tracking ]] && [[ $ref == refs/heads/* ]]; then
+    "${query[@]}" config --get --default "$word" "branch.${ref#refs/heads/}.merge"
+  else
+    printf '%s\n' "$word"
+  fi
+}
+
+# check_command の refspecs を、コマンドで省略された宛先と強制指定を補った形にする。
+resolve_refspecs() {
+  local remote="$1" force="$2" branch= key settings mode= remotes mirror i word
+  local sources=()
+  if (( ${#refspecs[@]} )); then
+    for i in "${!refspecs[@]}"; do
+      case "${refspecs[i]}" in *:*|+*|^*|HEAD|@|*'$'*|*'*'*) continue ;; esac
+      sources+=("$i")
+    done
+    (( ${#sources[@]} )) || return 0
+  fi
   if [ -z "$remote" ]; then
     branch="$(git -C "$cwd" branch --show-current)" || return 1
     for key in "branch.$branch.pushRemote" remote.pushDefault "branch.$branch.remote"; do
@@ -131,29 +168,49 @@ default_refspecs() {
     fi
   fi
 
-  # 設定自体が + を含む場合は、コマンドに -f がなくても強制更新になる。
-  if settings="$("${query[@]}" config --get-all "remote.$remote.push")"; then
-    printf '%s\n' "$settings"
-    return
-  elif [ "$?" != 1 ]; then
-    return 1
+  if [ "${#refspecs[@]}" = 0 ]; then
+    mirror="$("${query[@]}" config --type=bool --get --default false "remote.$remote.mirror")" || return 1
+    if [ "$mirror" = true ]; then refspecs=('+refs/*'); return; fi
   fi
-  [ "$force" = 1 ] || return 0
+  settings="$("${query[@]}" config --get-all "remote.$remote.push")" || [ "$?" = 1 ] || return 1
+  if [[ -n $settings && ${#refspecs[@]} == 0 ]]; then
+    while IFS= read -r word; do refspecs+=("$word"); done <<<"$settings"
+    return
+  fi
+  if [ "$force" = 1 ]; then
+    mode="$("${query[@]}" config --get --default simple push.default)" || return 1
+  fi
+  if [ "${#refspecs[@]}" = 0 ]; then
+    case "$mode" in
+      matching) refspecs=(:) ;;
+      upstream|tracking)
+        branch="${branch:-$(git -C "$cwd" branch --show-current)}"
+        [ -n "$branch" ] || return 1
+        refspecs=("$("${query[@]}" config --get --default HEAD "branch.$branch.merge")") || return 1 ;;
+      *) refspecs=(HEAD) ;;
+    esac
+    return
+  fi
 
-  mode="$("${query[@]}" config --get --default simple push.default)" || return 1
-  case "$mode" in
-    matching) echo : ;;
-    upstream|tracking)
-      branch="${branch:-$(git -C "$cwd" branch --show-current)}"
-      [ -n "$branch" ] || return 1
-      "${query[@]}" config --get --default HEAD "branch.$branch.merge"
-      ;;
-    *) echo HEAD ;;
-  esac
+  for i in "${sources[@]}"; do
+    refspecs[i]="$(map_source "${refspecs[i]}" "$settings" "$mode")" || return 1
+  done
+}
+
+# 切り替え先の pushRemote は現在のブランチからは分からない。
+may_force_after_switch() {
+  local mirrors
+  "${query[@]}" config --get-regexp '^remote\..*\.push$' '^[+]' >/dev/null && return 0
+  [ "$?" = 1 ] || return 0
+  if mirrors="$("${query[@]}" config --type=bool --get-regexp '^remote\..*\.mirror$')"; then
+    [[ $mirrors$'\n' == *' true'$'\n'* ]]
+  else
+    [ "$?" != 1 ]
+  fi
 }
 
 check_command() {
-  local state=start force=0 remote= repo_option= word destination current_branch= settings
+  local state=start force=0 remote= repo_option= word destination current_branch=
   local refspecs=() query=(git -C "$cwd")
   for word in "$@"; do
     case "$state" in
@@ -175,7 +232,7 @@ check_command() {
         # Git の設定名は大文字小文字を区別しない。
         shopt -s nocasematch
         case "$word" in
-          push.default=*|remote.*.push=*|remote.pushdefault=*|branch.*.remote=*|branch.*.pushremote=*|branch.*.merge=*)
+          push.default=*|remote.*.push=*|remote.*.mirror=*|remote.*.mirror|remote.pushdefault=*|branch.*.remote=*|branch.*.pushremote=*|branch.*.merge=*)
             query+=(-c "$word") ;;
         esac
         shopt -u nocasematch
@@ -186,8 +243,12 @@ check_command() {
       push_option_value) state=push ;;
       push)
         case "$word" in
-          '#'*) break ;;
           --force-if-includes) ;;
+          --force-with-lease=*)
+            # 参照名付きの lease は他の宛先を強制更新しない。
+            destination=${word#*=}
+            case "${destination%%:*}" in main|heads/main|refs/heads/main|*\$*) force=1 ;; esac
+            ;;
           --force*) force=1 ;;
           # --mirror は force なしでも上書きする。
           --all|--branches) refspecs+=('refs/heads/*') ;;
@@ -209,13 +270,14 @@ check_command() {
   done
 
   [ "$state" = push ] || return
-  if [ "${#refspecs[@]}" = 0 ]; then
-    if [ "$branch_changed" = 1 ] && [ "$force" = 1 ]; then deny "$split_reason"; fi
-    settings="$(default_refspecs "${remote:-$repo_option}" "$force" "${query[@]}" 2>/dev/null)" ||
-      deny 'Git の送信先を確認できません。リモートと宛先を明示してください。'
-    [ -n "$settings" ] || return
-    while IFS= read -r word; do refspecs+=("$word"); done <<<"$settings"
+  remote=${remote:-$repo_option}
+  if [[ $branch_changed == 1 && ${#refspecs[@]} == 0 ]]; then
+    if [ "$force" = 1 ] || { [ -z "$remote" ] && may_force_after_switch 2>/dev/null; }; then
+      deny "$split_reason"
+    fi
   fi
+  resolve_refspecs "$remote" "$force" 2>/dev/null ||
+    deny 'Git の送信先を確認できません。リモートと宛先を明示してください。'
 
   # 除外は指定順に関係なく、送信先の完全な参照名に対して適用される。
   for word in "${refspecs[@]}"; do
@@ -245,19 +307,49 @@ check_command() {
   done
 }
 
-# 単語に分けるときに * などがファイル名へ展開されないようにする。
-set -f
+# 引用符内の空白や # は引数の一部。コマンドを評価せずに単語の境界だけを読む。
+check_line() {
+  local word quote= ch redirect= args=() end="${1-}"
+  while IFS= read -r -n 1 ch; do
+    # コマンド置換は内側を検査してから、元の引数の続きに戻る。
+    if [[ $quote != "'" ]]; then
+      if [[ $ch == '(' && ${word-} == *'$' ]]; then check_line ')'; continue; fi
+      if [[ $ch == '`' && $end != '`' ]]; then word+='$'; check_line '`'; continue; fi
+    fi
+    if [[ -n $quote && -n $ch ]]; then
+      if [ "$ch" = "$quote" ]; then quote=; continue; fi
+      if [[ $quote == "'" || $ch != '\' ]]; then word+="$ch"; continue; fi
+    fi
+    case "$ch" in
+      "'"|'"') quote="$ch"; word=${word-}; continue ;;
+      '\') IFS= read -r -n 1 ch; word+="$ch"; continue ;;
+      '#')
+        if [[ ${word+x} ]]; then word+="$ch"; continue; fi
+        IFS= read -r _ ;;
+      '>'|'<')
+        # 2>&1 や > file などのリダイレクト先は refspec に含めない。
+        if [[ ${word-} == *[!0-9]* ]]; then args+=("$word"); fi
+        unset word; redirect=1; continue ;;
+      '&') if [[ $redirect && ! ${word+x} ]]; then word+="$ch"; continue; fi ;;
+      ''|'|'|';'|'('|')'|'`'|[[:space:]]) ;;
+      *) word+="$ch"; continue ;;
+    esac
+    if [[ ${word+x} ]]; then
+      if [[ ! $redirect ]]; then args+=("$word"); fi
+      unset word; redirect=
+    fi
+    [[ $ch == [[:space:]] ]] && continue
+    if (( ${#args[@]} )); then
+      case "${args[0]##*/}" in
+        sh|bash|zsh) if [[ ${args[1]-} == -*c* ]]; then check_line <<<"${args[2]-}"; fi ;;
+        *) check_command "${args[@]}" ;;
+      esac
+    fi
+    [[ -n $end && $ch == "$end" ]] && return
+    args=()
+    quote= redirect=
+  done
+}
 
-# 引用符を外し、区切り記号と空白で分けるだけで、変数の値・エイリアス・コマンド置換の中身・cd や -C の移動先は追わない。
-# git より前の単語は読み飛ばすので、echo や rg の引数、引用した文字列の中に force push の文言があっても止める。
-while IFS= read -r simple_command; do
-  # shellcheck disable=SC2086 # 単語に分けるために引用符を付けない。
-  check_command $simple_command
-done < <(
-  # リダイレクトは引数の間にも書けるので、refspec に数えないよう区切る前に取り除く。
-  printf '%s\n' "$command_line" |
-    sed -E 's/[0-9]*&?[<>]+&?[[:space:]]*[^[:space:];&|()]*//g' |
-    tr ';&|()`' '\n'
-)
-
+check_line <<<"$command_line"
 allow
