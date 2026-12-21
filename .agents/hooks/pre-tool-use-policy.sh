@@ -294,7 +294,7 @@ check_command() {
       repo_value) repo_option="$word"; state=push ;;
       push_option_value) state=push ;;
       push|push_positionals)
-        if [[ $state == push_positionals || $word != -* ]]; then
+        if [[ $state == push_positionals || $word != -?* ]]; then
           # 最初の位置引数はリモートで、refspec はその後に続く。
           if [ -z "$remote" ]; then remote="$word"; else refspecs+=("$word"); fi
           continue
