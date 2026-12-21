@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script="$(cd "$(dirname "$0")" && pwd)/setup-repo.sh"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+script="$root/.github/scripts/setup-repo.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# 呼び出し元の Git の環境変数を引き継ぐと、外部のリポジトリを変更することがある。
+unset ${!GIT_@}
 export PATH="$tmp:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_ALLOW_PROTOCOL=file
 export events="$tmp/events"
@@ -72,10 +75,13 @@ check() {
 
 for scenario in staged staged_again unstaged untracked ahead other_branch local_branch remote_branch \
   push_other push_multiple gh_other gh_host invalid_url concurrent checkout before_commit commit \
-  success ssh unchanged repository alerts actions protection scanning all; do
+  success newline ssh unchanged repository alerts actions protection scanning all; do
   cd "$tmp"
-  git init -q -b main "$scenario"
-  cd "$scenario"
+  directory=$scenario
+  # success の clone と末尾の改行だけが異なる名前にする。
+  if [[ "$scenario" == newline ]]; then directory=$'success\n'; fi
+  git init -q -b main "$directory"
+  cd "$directory"
   git config user.name Tester
   git config user.email test@example.org
   echo '{{YEAR}} {{AUTHOR}}' >LICENSE
@@ -86,7 +92,10 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
       echo '2020 owner' >LICENSE
       echo 'https://github.com/owner/project/security' >SECURITY.md ;;
   esac
-  git add LICENSE SECURITY.md other
+  mkdir -p .agents/hooks .github/scripts
+  cp "$root/.agents/hooks/pre-push" .agents/hooks/
+  cp "$root/.github/scripts/install-pre-push.sh" .github/scripts/
+  git add LICENSE SECURITY.md other .agents .github
   git commit -qm initial
   export remote="$tmp/$scenario-remotes" fixture_url=https://github.com/owner/project
   git clone -q --bare . "$remote/project.git"
@@ -94,8 +103,10 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
   git fetch -q origin
   git branch -q -u origin/main
   git remote set-url origin https://github.com/owner/project.git
-  printf '%s\n' '#!/bin/sh' 'echo push >>"$events"' >.git/hooks/pre-push
-  chmod +x .git/hooks/pre-push
+  if [[ "$scenario" != ssh ]]; then
+    printf '%s\n' '#!/bin/sh' 'echo push >>"$events"' >.git/hooks/pre-push
+    chmod +x .git/hooks/pre-push
+  fi
 
   export fail=none
   case "$scenario" in
@@ -134,10 +145,16 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
   PATH="$tmp/bin:$PATH" bash "$script" >"$tmp/log" 2>&1 || status=$?
 
   case "$scenario" in
-    success|scanning|ssh|before_commit)
+    success|newline|scanning|ssh|before_commit)
       check test "$status" = 0
       check grep -Fxq '必須の GitHub 設定が完了しました。' "$tmp/log"
       check grep -Fxq "target $fixture_url" "$events"
+      if [[ "$scenario" == ssh ]]; then
+        check bash .github/scripts/install-pre-push.sh --check
+      else
+        check grep -q 'pre-push: 未導入' "$tmp/log"
+        check test "$(grep -cx push "$events")" = 1
+      fi
       check test "$(git --git-dir="$remote/project.git" rev-parse main)" = "$head"
       branch=$(git branch --show-current)
       check test "$branch" = chore/setup-repo
