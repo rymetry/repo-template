@@ -15,6 +15,8 @@ cd my-new-project
 
 clone 直後の `main` で実行します。未コミットの変更、未追跡ファイル、または `origin/main` とのずれがある場合は、設定を変更する前に停止します。
 
+`origin` の取得先と送信先は、`gh repo view` が示すリポジトリの HTTPS または SSH の URL をそれぞれ 1 件だけ指定してください。送信先を別に設定していなければ、取得先をそのまま使います。認証情報を含む HTTPS URL は使えません。
+
 ```bash
 bash .github/scripts/setup-repo.sh
 ```
@@ -27,6 +29,8 @@ git pull --ff-only
 ```
 
 置換が必要で、手元か `origin` に `chore/setup-repo` がすでにある場合は、設定変更前に停止します。既存のブランチと PR を確認してください。
+
+ブランチの切り替え時に作業中の変更が見つかった場合や、コミットに置換以外の差分が含まれる場合は、push せずに停止します。手元の変更とコミットは残るので、`git status` と `git log -1 -p` で確認してください。
 
 置換済みの場合は GitHub の設定だけを行います。コミット、push、PR の作成は行いません。
 

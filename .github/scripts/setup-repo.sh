@@ -6,36 +6,79 @@ gh auth status >/dev/null 2>&1 || { echo "❌ gh auth login を先に実行し�
 command -v git >/dev/null 2>&1 || { echo "❌ git が必要です"; exit 1; }
 
 cd "$(git rev-parse --show-toplevel)"
+repo_url=$(gh repo view --json url -q .url)
+if [[ ! "$repo_url" =~ ^https://([[:alnum:].-]+(:[0-9]+)?)/([[:alnum:]_.-]+/[[:alnum:]_.-]+)$ ]]; then
+  echo "gh の対象リポジトリの URL を確認できません。" >&2
+  exit 1
+fi
+export GH_HOST=${BASH_REMATCH[1]}
+REPO=${BASH_REMATCH[3]}
+
+check_origin() {
+  local fetch push url
+  fetch=$(git remote get-url --all origin)
+  push=$(git remote get-url --push --all origin)
+  for url in "$fetch" "$push"; do
+    url=${url%/}
+    case "${url%.git}" in
+      "$repo_url"|"git@$GH_HOST:$REPO"|"ssh://git@$GH_HOST/$REPO") ;;
+      *)
+        echo "origin の取得先と送信先を gh の対象と同じ GitHub リポジトリ 1 件にしてください。" >&2
+        exit 1 ;;
+    esac
+  done
+}
+
+check_origin
 base=$(git ls-remote origin refs/heads/main | cut -f1)
-check_clean_main() {
+check_clean() {
   local changes
   changes=$(git status --porcelain --untracked-files=normal)
   if [[ -n "$changes" ]]; then
     echo "未コミットの変更や未追跡ファイルがあります。退避してから再実行してください。" >&2
     exit 1
   fi
-  if [[ "$(git branch --show-current)" != main || "$(git rev-parse HEAD)" != "$base" ]]; then
-    echo "origin/main と同じコミットの main で実行してください。" >&2
+  if [[ "$(git branch --show-current)" != "$1" || "$(git rev-parse HEAD)" != "$base" ]]; then
+    echo "origin/main と同じコミットの $1 で実行してください。" >&2
     exit 1
   fi
 }
 
-check_clean_main
+check_clean main
+AUTHOR=$(gh api "repos/$REPO" --jq '.owner.login')
+YEAR=$(date +%Y)
+
+# 作業中の編集が混ざらないよう、元のコミットから別の作業ツリーと index で置換する。
+tmp=$(mktemp -d)
+scanning_failed=0
+finish() {
+  rm -rf "$tmp"
+  if (( scanning_failed )); then
+    echo "任意の Secret scanning と Push protection を設定できませんでした。利用できる場合は Settings > Security で有効にしてください。" >&2
+  fi
+}
+trap finish EXIT
+expected=$(
+  set -e
+  export GIT_WORK_TREE="$tmp" GIT_INDEX_FILE="$tmp/index"
+  git read-tree "$base"
+  git show "$base:LICENSE" | sed "s/{{YEAR}}/$YEAR/g; s/{{AUTHOR}}/$AUTHOR/g" >"$tmp/LICENSE"
+  git show "$base:SECURITY.md" | sed "s|{{REPO}}|$REPO|g" >"$tmp/SECURITY.md"
+  git add -- LICENSE SECURITY.md
+  git write-tree
+)
+
 branch=chore/setup-repo
-if grep -Eq '\{\{(YEAR|AUTHOR|REPO)\}\}' LICENSE SECURITY.md; then
+base_tree=$(git rev-parse "$base^{tree}")
+if [[ "$expected" != "$base_tree" ]]; then
   local_branch=$(git branch --list "$branch")
   remote_branch=$(git ls-remote origin "refs/heads/$branch")
   if [[ -n "$local_branch" || -n "$remote_branch" ]]; then
     echo "$branch がすでにあります。既存のブランチと PR を確認してください。" >&2
     exit 1
   fi
-elif [[ $? != 1 ]]; then
-  exit 1
 fi
 
-REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-AUTHOR=$(gh api "repos/$REPO" --jq '.owner.login')
-YEAR=$(date +%Y)
 echo "$REPO の初期設定を開始します。"
 
 failed=()
@@ -61,7 +104,7 @@ if ! gh api --silent -X PATCH "repos/$REPO" \
   }
 }
 SCANNING
-  trap 'echo "任意の Secret scanning と Push protection を設定できませんでした。利用できる場合は Settings > Security で有効にしてください。" >&2' EXIT
+  scanning_failed=1
 fi
 
 if ! gh api --silent -X PUT "repos/$REPO/actions/permissions/workflow" \
@@ -99,26 +142,21 @@ if (( ${#failed[@]} )); then
   exit 1
 fi
 
-replace_in_file() {
-  if [[ "$OSTYPE" == "darwin"* ]]; then
-    sed -i '' "$1" "$2"
-  else
-    sed -i "$1" "$2"
-  fi
-}
-
-# GitHub の応答待ちに加わった変更もコミットしない。
-check_clean_main
-replace_in_file "s/{{YEAR}}/$YEAR/g" LICENSE
-replace_in_file "s/{{AUTHOR}}/$AUTHOR/g" LICENSE
-replace_in_file "s|{{REPO}}|$REPO|g" SECURITY.md
-
-changes=$(git diff --name-only -- LICENSE SECURITY.md)
-if [[ -n "$changes" ]]; then
+check_clean main
+if [[ "$expected" != "$base_tree" ]]; then
   title="chore: ライセンスと脆弱性の報告先を設定する"
   git switch -c "$branch" "$base"
-  git commit --only -m "$title" -- LICENSE SECURITY.md
-  git push --no-follow-tags origin "HEAD:refs/heads/$branch"
+  check_clean "$branch"
+  git read-tree -m -u "$base" "$expected"
+  # ファイルを読み直すと、切り替え後の編集までコミットしてしまう。
+  GIT_INDEX_FILE="$tmp/index" git commit -m "$title"
+  commit=$(git rev-parse HEAD)
+  if [[ "$(git show -s --format='%P %T' "$commit")" != "$base $expected" ]]; then
+    echo "想定外の差分があるため push を中止しました。コミットを確認してください。" >&2
+    exit 1
+  fi
+  check_origin
+  git push --no-follow-tags origin "$commit:refs/heads/$branch"
   gh pr create --repo "$REPO" --base main --head "$branch" \
     --title "$title" \
     --body "テンプレートの著作権表示と脆弱性の報告先を $REPO に合わせます。"
