@@ -71,7 +71,8 @@ git config remote.origin.url "$remote"
 git commit -qm initial --allow-empty
 base=$(git rev-parse HEAD)
 git push -q origin "HEAD:$main"
-git commit -qm old --allow-empty
+multiline=$'merge refs/heads/main into\nfeature'
+git commit -qm "$multiline" --allow-empty
 old=$(git rev-parse HEAD)
 mkdir -p .agents/hooks .github/scripts
 cp "$root/$source_hook" "$source_hook"
@@ -113,6 +114,8 @@ reject main origin
 git config --unset remote.origin.push
 allow refs/heads/main-next "$release" origin 'HEAD^{/publish release}:refs/heads/main-next'
 allow refs/tags/main "$release" origin 'HEAD^{/publish release}:refs/tags/main'
+allow refs/heads/multiline "$old" origin "HEAD^{/$multiline}:refs/heads/multiline"
+reject main origin "HEAD^{/$multiline}:$main"
 git config remote.origin.mirror yes
 reject mirror origin
 git config remote.origin.mirror false

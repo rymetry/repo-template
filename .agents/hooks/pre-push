@@ -16,7 +16,10 @@ fi
 while IFS= read -r update || [[ -n "$update" ]]; do
   without_oid=${update% *}
   destination=${without_oid##* }
-  if [[ "$destination" == refs/heads/main ]]; then
+  # 送信元が改行を含むと、行の途中までが渡る。更新先の直前が ID の行だけを判定する。
+  local_oid=${without_oid% *}
+  local_oid=${local_oid##* }
+  if [[ "$destination" == refs/heads/main && ${#local_oid} -ge 40 && "$local_oid" != *[!0-9a-f]* ]]; then
     echo 'pre-push: main への直接 push を拒否しました。作業ブランチに push し、PR を作成してください。' >&2
     exit 1
   fi
