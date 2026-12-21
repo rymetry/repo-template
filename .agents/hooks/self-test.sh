@@ -5,6 +5,8 @@ set -uo pipefail
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"
 failures=0
 
+# hook や rebase から呼ばれたときに、呼び出し元のリポジトリを操作しない。
+unset $(git rev-parse --local-env-vars)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 expect() {
