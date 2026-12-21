@@ -55,7 +55,9 @@ pnpm install
 
 - Codex の hook は、プロジェクトを信頼し、`/hooks` で各 hook を承認すると有効になります。
 - コマンド実行前の hook は、どのエージェントでも `jq` が必要です。`jq` がないと、`git push` を含むコマンドの実行を止めます(`jq` を入れるコマンドなどは通します)。
-- Antigravity に配線しているのはコマンド実行前の検査だけで、コンフリクトマーカーの検出は Claude Code と Codex で動きます。
+- `main` を含む一括の強制 push も止めます。ブランチ切り替え後の宛先が確定できない場合は、切り替えと push を別々に実行してください。エイリアス、変数展開、`cd` や `git -C` による移動先までは追わないため、GitHub のブランチ保護も使ってください。
+- Antigravity はコマンド実行前だけ検査します。実行場所には `toolCall.args.Cwd` を使い、指定がなければ `cwd` を使います。
+- Claude Code と Codex は終了時に、リポジトリ全体の追跡ファイルとステージを検査します。コンフリクトマーカーが残っている場合と検査に失敗した場合を区別し、再度の終了時は警告を表示します。作業範囲外の衝突は変更せず、未解決と報告してください。
 - 別のエージェントをつなぐときは、そのエージェントの設定ファイルから `.agents/hooks/` のスクリプトを呼びます。終了コード 2 でブロックできるなら `pre-tool-use-policy.sh` を、標準出力の JSON で可否を受け取るなら `pre-tool-use-json-decision.sh` を使います。後者が読める入力は Antigravity の形(`toolCall.args.CommandLine`)だけで、形が違うとすべてのコマンドを拒否するため、スクリプトにその形を足し、`self-test.sh` にケースを足してください。
 - `.claude/skills/` はシンボリックリンクです。Windows では、clone する前に Git の `core.symlinks` を有効にしてください(開発者モードか管理者権限が必要です)。無効のままだとリンクがテキストファイルになり、Claude Code がスキルを読めず、`sync-skills.sh` も失敗します。
 
@@ -109,7 +111,7 @@ CLAUDE.md                              # Claude Code 用に AGENTS.md を取り�
     pre-tool-use-policy.sh             # main への force push をブロック
     stop-verify.sh                     # コンフリクトマーカー検出
     pre-tool-use-json-decision.sh      # 判定結果を JSON で返す(Antigravity が使う)
-    self-test.sh                       # hook の自己検査
+    self-test.sh                       # hook の動作・設定と自前スキルの参照を検査
   hooks.json                           # Antigravity の hook 設定
 .claude/
   settings.json                        # Claude Code の hook 設定
