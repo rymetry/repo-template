@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source_hook=.agents/hooks/pre-push
+
+unavailable() {
+  echo "pre-push: 未導入。$1" >&2
+  echo "${2:-原因を解消し、bash .github/scripts/install-pre-push.sh を実行してください。}" >&2
+  exit 1
+}
+
+case "$#:${1-}" in
+  0:|1:--check) ;;
+  *) echo '使い方: bash .github/scripts/install-pre-push.sh [--check]' >&2; exit 2 ;;
+esac
+
+cd "$(git rev-parse --show-toplevel)" || unavailable 'リポジトリのルートを確認できません。'
+if git config --get core.hooksPath >/dev/null; then
+  unavailable 'core.hooksPath が設定されています。' \
+    '既存の設定を保ち、指定先に .agents/hooks/pre-push を手動で導入してください。既存の hook があれば両方に同じ標準入力を渡してください。'
+elif [[ $? != 1 ]]; then
+  unavailable 'core.hooksPath の設定を確認できません。'
+fi
+
+hooks=$(git rev-parse --git-path hooks) || unavailable 'Git の hooks ディレクトリを確認できません。'
+target=$hooks/pre-push
+[[ -f "$source_hook" && ! -L "$source_hook" ]] || unavailable "正本 $source_hook が通常ファイルではありません。"
+[[ ! -L "$hooks" && ! -L "$target" ]] || unavailable 'hooks または pre-push がシンボリックリンクです。リンク先を確認し、README の手順で手動で統合してください。'
+
+if [[ ! -e "$target" ]]; then
+  [[ $# == 0 ]] || unavailable "$target がありません。"
+  mkdir -p "$hooks" || unavailable "$hooks を作成できません。"
+  tmp=$(mktemp -d "$hooks/.install.XXXXXX") || unavailable '一時ディレクトリを作成できません。'
+  trap 'rm -rf "$tmp"' EXIT
+  # 並行して別の hook が作られても上書きしない。
+  install -m 755 "$source_hook" "$tmp/pre-push" || unavailable "正本をコピーできません。"
+  ln "$tmp/pre-push" "$hooks/" || unavailable "$target を作成できません。"
+fi
+
+if [[ ! -f "$target" ]] || ! cmp -s "$source_hook" "$target"; then
+  unavailable "既存の $target が正本と異なります。" \
+    '既存の hook を退避し、退避した hook と .agents/hooks/pre-push に同じ標準入力を渡すよう手動で統合してください。'
+fi
+[[ -x "$target" ]] || unavailable "$target に実行権限がありません。" "内容を確認し、手動で chmod +x \"$target\" を実行してください。"
+echo "pre-push: 有効 ($target)"

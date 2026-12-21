@@ -81,6 +81,10 @@ fi
 
 echo "$REPO の初期設定を開始します。"
 
+if ! bash .github/scripts/install-pre-push.sh; then
+  echo "この clone では pre-push の導入を確認できませんでした。README の手順を確認してください。GitHub の設定は続行します。" >&2
+fi
+
 failed=()
 if ! gh repo edit "$REPO" \
   --enable-projects=false \

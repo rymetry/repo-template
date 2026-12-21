@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
+export GIT_AUTHOR_NAME=Tester GIT_AUTHOR_EMAIL=test@example.org
+export GIT_COMMITTER_NAME=Tester GIT_COMMITTER_EMAIL=test@example.org
+remote="$tmp/remote.git"
+installer=.github/scripts/install-pre-push.sh
+source_hook=.agents/hooks/pre-push
+main=refs/heads/main
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+refs() {
+  git -C "$1" for-each-ref --format='%(refname) %(objectname)'
+}
+
+reject() {
+  local reason=$1 before control
+  shift
+  before=$(refs "$remote")
+  control=$(mktemp -d "$tmp/control.XXXXXX")
+  cp -R "$remote" "$control/copy.git"
+  git -c core.hooksPath="$tmp/empty" -c "remote.origin.pushurl=$control/copy.git" push -q "$@"
+  [[ "$(git -C "$control/copy.git" rev-parse -q --verify "$main")" != "$(git -C "$remote" rev-parse "$main")" ]] ||
+    fail "control did not update main: $*"
+
+  if git push -q "$@" >"$tmp/log" 2>&1; then
+    fail "push succeeded: $*"
+  fi
+  grep -q "^pre-push: $reason" "$tmp/log" || { cat "$tmp/log" >&2; fail "wrong rejection: $*"; }
+  [[ "$(refs "$remote")" == "$before" ]] || fail "remote changed: $*"
+  echo "ok   reject $* ($reason)"
+}
+
+allow() {
+  local ref=$1 expected=$2
+  shift 2
+  if [[ "$(git -C "$remote" rev-parse --verify -q "$ref")" == "$expected" ]]; then
+    fail "unchanged fixture: $ref"
+  fi
+  git push -q "$@"
+  [[ "$(git -C "$remote" rev-parse --verify "$ref")" == "$expected" ]] || fail "wrong target: $*"
+  echo "ok   allow $*"
+}
+
+inactive() {
+  local reason=$1
+  shift
+  if bash "$installer" "$@" >"$tmp/log" 2>&1; then
+    fail "reported active: $reason"
+  fi
+  if grep -q 'pre-push: 有効' "$tmp/log"; then fail "reported active: $reason"; fi
+  grep -q 'pre-push: 未導入' "$tmp/log" && grep -q "$reason" "$tmp/log" ||
+    { cat "$tmp/log" >&2; fail "missing reason: $reason"; }
+}
+
+mkdir "$tmp/empty"
+git init -q --bare -b feature "$remote"
+git init -q -b feature "$tmp/existing"
+cd "$tmp/existing"
+git config remote.origin.url "$remote"
+git commit -qm initial --allow-empty
+base=$(git rev-parse HEAD)
+git push -q origin "HEAD:$main"
+git commit -qm old --allow-empty
+old=$(git rev-parse HEAD)
+mkdir -p .agents/hooks .github/scripts
+cp "$root/$source_hook" "$source_hook"
+cp "$root/$installer" "$installer"
+git add .agents .github
+git commit -qm 'publish release'
+release=$(git rev-parse HEAD)
+
+hook=$(git rev-parse --git-path hooks/pre-push)
+inactive 'ありません' --check
+[[ ! -e "$hook" ]] || fail 'check installed hook'
+bash "$installer"
+bash "$installer"
+bash "$installer" --check
+[[ -x "$hook" && ! -L "$hook" ]] && cmp "$source_hook" "$hook" || fail 'installed copy'
+
+git config remote.origin.mirror true
+reject mirror origin
+if "$hook" origin "$remote" </dev/null >"$tmp/log" 2>&1; then fail 'empty mirror input'; fi
+grep -q '^pre-push: mirror' "$tmp/log" || fail 'empty mirror reason'
+git config remote.origin.mirror yes
+reject mirror origin
+git config --unset remote.origin.mirror
+
+reject main origin "HEAD:$main"
+reject main origin --delete "$main"
+reject main origin HEAD:refs/heads/another "HEAD:$main"
+reject main origin "HEAD^{/publish release}:$main"
+git config remote.origin.push "refs/heads/feature:$main"
+reject main origin
+git config --unset remote.origin.push
+allow refs/heads/feature "$release" origin feature
+allow refs/heads/main-next "$release" origin 'HEAD^{/publish release}:refs/heads/main-next'
+allow refs/tags/main "$release" origin 'HEAD^{/publish release}:refs/tags/main'
+git config remote.origin.mirror false
+allow refs/heads/feature "$old" --force-with-lease=refs/heads/feature:"$release" origin "$old:refs/heads/feature"
+allow refs/heads/feature "$release" origin feature
+git config --unset remote.origin.mirror
+git config remote.other.mirror true
+allow refs/heads/topic "$release" origin HEAD:refs/heads/topic
+
+git clone -q . "$tmp/clone"
+git -C "$remote" update-ref "$main" "$release"
+reject main --force origin "$base:$main"
+git switch -qc legacy "$old"
+[[ ! -e "$source_hook" ]] || fail 'legacy branch has hook source'
+reject main --force origin "HEAD:$main"
+git worktree add -q --detach "$tmp/linked" HEAD
+cd "$tmp/linked"
+[[ ! -e "$source_hook" ]] || fail 'linked worktree has hook source'
+reject main --force origin "HEAD:$main"
+
+cd "$tmp/clone"
+git remote set-url origin "$remote"
+inactive 'ありません' --check
+bash "$installer"
+bash "$installer" --check
+hook=$(git rev-parse --git-path hooks/pre-push)
+[[ -x "$hook" ]] && cmp "$source_hook" "$hook" || fail 'clone hook'
+chmod -x "$hook"
+inactive '実行' --check
+inactive '実行'
+[[ ! -x "$hook" ]] || fail 'changed existing permissions'
+
+printf '%s\n' '#!/bin/sh' 'cat >"$record"' >"$tmp/recorder"
+export record="$tmp/updates"
+for scenario in existing custom; do
+  if [[ "$scenario" == custom ]]; then
+    git config core.hooksPath custom-hooks
+    mkdir custom-hooks
+    hook=custom-hooks/pre-push
+    reason=core.hooksPath
+    inactive "$reason"
+    [[ ! -e "$hook" ]] || fail 'installed in custom hooks directory'
+  else
+    reason=既存
+  fi
+  cp "$tmp/recorder" "$hook"
+  chmod +x "$hook"
+  inactive "$reason"
+  grep -q '手動' "$tmp/log" && grep -q '標準入力' "$tmp/log" || fail "manual instructions: $scenario"
+  inactive "$reason" --check
+  cmp "$tmp/recorder" "$hook"
+  : >"$record"
+  allow "refs/heads/$scenario" "$release" origin "HEAD:refs/heads/$scenario"
+  grep -q " refs/heads/$scenario " "$record" || fail "existing hook did not read stdin: $scenario"
+done
+[[ "$(git config core.hooksPath)" == custom-hooks ]] || fail 'changed core.hooksPath'
+echo 'pre-push の自己検査に成功しました'

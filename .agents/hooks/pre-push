@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ミラー送信による暗黙の削除は更新行に現れないことがある。
+mirror=$(git config --bool --default=false --get "remote.$1.mirror")
+if [[ "$mirror" == true ]]; then
+  echo 'pre-push: mirror 設定が有効な送信先への push を拒否しました。送信先の remote.<name>.mirror を確認してください。' >&2
+  exit 1
+fi
+
+# 送信元は空白を含むため、末尾のオブジェクト ID を除いて右から更新先を読む。
+while IFS= read -r update; do
+  without_oid=${update% *}
+  destination=${without_oid##* }
+  if [[ "$destination" == refs/heads/main ]]; then
+    echo 'pre-push: main への直接 push を拒否しました。作業ブランチに push し、PR を作成してください。' >&2
+    exit 1
+  fi
+done

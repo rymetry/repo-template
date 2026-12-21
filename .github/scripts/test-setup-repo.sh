@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-script="$(cd "$(dirname "$0")" && pwd)/setup-repo.sh"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+script="$root/.github/scripts/setup-repo.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export PATH="$tmp:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -86,7 +87,10 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
       echo '2020 owner' >LICENSE
       echo 'https://github.com/owner/project/security' >SECURITY.md ;;
   esac
-  git add LICENSE SECURITY.md other
+  mkdir -p .agents/hooks .github/scripts
+  cp "$root/.agents/hooks/pre-push" .agents/hooks/
+  cp "$root/.github/scripts/install-pre-push.sh" .github/scripts/
+  git add LICENSE SECURITY.md other .agents .github
   git commit -qm initial
   export remote="$tmp/$scenario-remotes" fixture_url=https://github.com/owner/project
   git clone -q --bare . "$remote/project.git"
@@ -94,8 +98,10 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
   git fetch -q origin
   git branch -q -u origin/main
   git remote set-url origin https://github.com/owner/project.git
-  printf '%s\n' '#!/bin/sh' 'echo push >>"$events"' >.git/hooks/pre-push
-  chmod +x .git/hooks/pre-push
+  if [[ "$scenario" != ssh ]]; then
+    printf '%s\n' '#!/bin/sh' 'echo push >>"$events"' >.git/hooks/pre-push
+    chmod +x .git/hooks/pre-push
+  fi
 
   export fail=none
   case "$scenario" in
@@ -138,6 +144,12 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
       check test "$status" = 0
       check grep -Fxq '必須の GitHub 設定が完了しました。' "$tmp/log"
       check grep -Fxq "target $fixture_url" "$events"
+      if [[ "$scenario" == ssh ]]; then
+        check bash .github/scripts/install-pre-push.sh --check
+      else
+        check grep -q 'pre-push: 未導入' "$tmp/log"
+        check test "$(grep -cx push "$events")" = 1
+      fi
       check test "$(git --git-dir="$remote/project.git" rev-parse main)" = "$head"
       branch=$(git branch --show-current)
       check test "$branch" = chore/setup-repo
