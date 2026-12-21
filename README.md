@@ -1,6 +1,6 @@
 # repo-template
 
-汎用リポジトリテンプレート。新規リポジトリの初期設定をワンコマンドで完了します。
+新規リポジトリの GitHub 設定と、ライセンスなどの初期設定用 PR の作成を自動化するテンプレートです。
 
 ## 使い方
 
@@ -13,11 +13,22 @@ cd my-new-project
 
 ### 2. セットアップスクリプトを実行
 
+clone 直後の `main` で実行します。未コミットの変更、未追跡ファイル、または `origin/main` とのずれがある場合は、設定を変更する前に停止します。
+
 ```bash
 bash .github/scripts/setup-repo.sh
 ```
 
-以下が自動で設定されます:
+置換する箇所があれば、スクリプトが `chore/setup-repo` ブランチに `LICENSE` と `SECURITY.md` の変更だけをコミットして push し、`main` への PR を作ります。PR の差分と CI を確認してマージし、次のコマンドで手元の `main` を更新してください。
+
+```bash
+git switch main
+git pull --ff-only
+```
+
+置換が必要で、手元か `origin` に `chore/setup-repo` がすでにある場合は、設定変更前に停止します。既存のブランチと PR を確認してください。
+
+置換済みの場合は GitHub の設定だけを行います。コミット、push、PR の作成は行いません。
 
 | 設定 | 内容 |
 |------|------|
@@ -25,11 +36,13 @@ bash .github/scripts/setup-repo.sh
 | **SECURITY.md** | リポジトリ URL を自動設定 |
 | **Branch protection** | main に PR 必須 + CI(`check`)の成功必須 + 管理者バイパス |
 | **Auto-merge** | 有効化 |
-| **Dependabot** | alerts + security updates 有効化 |
-| **Secret scanning** | secret scanning + push protection 有効化 |
-| **Actions** | Workflow permissions を Read only に設定 |
+| **Dependabot** | alerts のみ有効化 |
+| **Secret scanning** | secret scanning と push protection を有効化（任意） |
+| **Actions** | Workflow permissions を Read only に設定し、Actions による PR の承認を許可 |
 | **不要機能** | Projects / Discussions / Wiki を OFF |
 | **ブランチ自動削除** | マージ後に自動削除 |
+
+必須の GitHub 設定に失敗すると、未設定の項目を表示し、ファイルを置換せずに終了コード 1 で停止します。成功した設定は残ります。権限やプランを確認し、修正後に再実行してください。任意の設定だけに失敗した場合は処理を続け、最後に手動で設定する方法を表示します。
 
 ### 3. 依存パッケージをインストールする
 
@@ -118,7 +131,7 @@ CLAUDE.md                              # Claude Code 用に AGENTS.md を取り�
   hooks.json                           # Codex の hook 設定
 .github/
   workflows/
-    ci.yml                             # hook の自己検査、スキルの写しの検査
+    ci.yml                             # セットアップと hook の自己検査、スキルの写しの検査
     dependabot-auto-merge.yml          # Dependabot patch/minor 自動マージ、スキルの写し直し
   dependabot.yml                       # Actions と npm の更新
   ISSUE_TEMPLATE/
@@ -127,7 +140,8 @@ CLAUDE.md                              # Claude Code 用に AGENTS.md を取り�
     config.yml                         # blank issue 許可
   PULL_REQUEST_TEMPLATE.md             # PR テンプレート
   scripts/
-    setup-repo.sh                      # GitHub 設定自動化スクリプト
+    setup-repo.sh                      # GitHub 設定と初期設定用 PR の作成
+    test-setup-repo.sh                 # 一時リポジトリを使ったセットアップの自己検査
     sync-skills.sh                     # パッケージ同梱のスキルを写す
 package.json                           # mutator(変異テスト)
 pnpm-lock.yaml
