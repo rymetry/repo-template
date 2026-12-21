@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# git config だけが参照する変数。残すと git push と異なる設定を読む。
+unset GIT_CONFIG
+
 # ミラー送信による暗黙の削除は更新行に現れないことがある。
 mirror=$(git config --bool --default=false --get "remote.$1.mirror")
 if [[ "$mirror" == true ]]; then
@@ -9,7 +12,8 @@ if [[ "$mirror" == true ]]; then
 fi
 
 # 送信元は空白を含むため、末尾のオブジェクト ID を除いて右から更新先を読む。
-while IFS= read -r update; do
+# 手動で統合した hook から末尾の改行なしで渡された行も検査する。
+while IFS= read -r update || [[ -n "$update" ]]; do
   without_oid=${update% *}
   destination=${without_oid##* }
   if [[ "$destination" == refs/heads/main ]]; then

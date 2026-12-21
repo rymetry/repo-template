@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# git config だけが参照する変数。残すと Git が実際に使う core.hooksPath を見落とす。
+unset GIT_CONFIG
+
 source_hook=.agents/hooks/pre-push
 
 unavailable() {
@@ -39,7 +42,7 @@ fi
 
 if [[ ! -f "$target" ]] || ! cmp -s "$source_hook" "$target"; then
   unavailable "既存の $target が正本と異なります。" \
-    '既存の hook を退避し、退避した hook と .agents/hooks/pre-push に同じ標準入力を渡すよう手動で統合してください。'
+    '以前の正本のコピーなら、差分を確認して退避し、再実行してください。別の hook なら退避し、退避した hook と .agents/hooks/pre-push に同じ標準入力を渡すよう手動で統合してください。'
 fi
 [[ -x "$target" ]] || unavailable "$target に実行権限がありません。" "内容を確認し、手動で chmod +x \"$target\" を実行してください。"
 echo "pre-push: 有効 ($target)"
