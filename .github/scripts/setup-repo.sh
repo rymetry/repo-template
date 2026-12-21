@@ -63,7 +63,7 @@ expected=$(
   export GIT_WORK_TREE="$tmp" GIT_INDEX_FILE="$tmp/index"
   git read-tree "$base"
   git show "$base:LICENSE" | sed "s/{{YEAR}}/$YEAR/g; s/{{AUTHOR}}/$AUTHOR/g" >"$tmp/LICENSE"
-  git show "$base:SECURITY.md" | sed "s|{{REPO}}|$REPO|g" >"$tmp/SECURITY.md"
+  git show "$base:SECURITY.md" | sed "s|https://github[.]com/{{REPO}}|$repo_url|g" >"$tmp/SECURITY.md"
   git add -- LICENSE SECURITY.md
   git write-tree
 )
