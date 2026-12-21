@@ -3,6 +3,8 @@ set -euo pipefail
 
 # git config だけが参照する変数。残すと Git が実際に使う core.hooksPath を見落とす。
 unset GIT_CONFIG
+# 相対パスへの cd が別の場所に移動するのを防ぐ。
+unset CDPATH
 
 source_hook=.agents/hooks/pre-push
 
@@ -29,19 +31,22 @@ elif [[ $? != 1 ]]; then
 fi
 
 # 確認後に core.hooksPath が変わっても、共有の hooks ディレクトリには書き込まない。
-hooks=$(git rev-parse --git-common-dir)/hooks || unavailable 'Git の hooks ディレクトリを確認できません。'
+common=$(git rev-parse --git-common-dir) || unavailable 'Git の hooks ディレクトリを確認できません。'
+hooks=$common/hooks
 target=$hooks/pre-push
 [[ -f "$source_hook" && ! -L "$source_hook" ]] || unavailable "正本 $source_hook が通常ファイルではありません。"
 [[ ! -L "$hooks" && ! -L "$target" ]] || unavailable 'hooks または pre-push がシンボリックリンクです。リンク先を確認し、README の手順で手動で統合してください。'
 
 if [[ ! -e "$target" ]]; then
   [[ $# == 0 ]] || unavailable "$target がありません。"
-  mkdir -p "$hooks" || unavailable "$hooks を作成できません。"
-  tmp=$(mktemp -d "$hooks/.install.XXXXXX") || unavailable '一時ディレクトリを作成できません。'
-  trap 'rm -rf "$tmp"' EXIT
-  # 並行して別の hook が作られても上書きしない。
-  install -m 755 "$source_hook" "$tmp/pre-push" || unavailable "正本をコピーできません。"
-  ln "$tmp/pre-push" "$hooks/" || unavailable "$target を作成できません。"
+  (
+    # 移動後に確認し、途中で hooks がリンクに替わってもリンク先に書き込まない。
+    cd "$common" && mkdir -p hooks && cd ./hooks && [[ .. -ef "$OLDPWD" ]] || exit 1
+    tmp=$(mktemp -d ./.install.XXXXXX) || exit 1
+    trap 'rm -rf "$tmp"' EXIT
+    # 並行して別の hook が作られても上書きしない。
+    install -m 755 "$root/$source_hook" "$tmp/pre-push" && ln "$tmp/pre-push" ./
+  ) || unavailable "$target を作成できません。"
 fi
 
 if [[ ! -f "$target" ]] || ! cmp -s "$source_hook" "$target"; then

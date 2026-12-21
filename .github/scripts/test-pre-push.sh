@@ -189,6 +189,19 @@ PATH="$tmp/bin:$PATH" inactive '参照していません'
 [[ "$(git config core.hooksPath)" == "$shared" ]] || fail 'core.hooksPath did not change during installation'
 [[ -z "$(ls -A "$shared")" ]] || fail 'installed in shared hooks directory'
 
+# hooks がないと確認した直後に、共有先へのリンクが作られる場合を再現する。
+git clone -q --template= "$tmp/clone" "$tmp/link"
+cd "$tmp/link"
+cat >"$tmp/bin/mkdir" <<EOF
+#!/bin/sh
+[ -e "$tmp/link/.git/hooks" ] || ln -s "$shared" "$tmp/link/.git/hooks"
+exec "$(command -v mkdir)" "\$@"
+EOF
+chmod +x "$tmp/bin/mkdir"
+rm "$tmp/bin/git"
+PATH="$tmp/bin:$PATH" inactive '作成できません'
+[[ -L .git/hooks && -z "$(ls -A "$shared")" ]] || fail 'installed through hooks link'
+
 # 末尾の改行だけが異なる clone が隣にあっても、対象の clone に導入する。
 git clone -q "$tmp/clone" "$tmp/clone"$'\n'
 cd "$tmp/clone"$'\n'
