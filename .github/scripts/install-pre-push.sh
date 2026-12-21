@@ -25,7 +25,8 @@ elif [[ $? != 1 ]]; then
   unavailable 'core.hooksPath の設定を確認できません。'
 fi
 
-hooks=$(git rev-parse --git-path hooks) || unavailable 'Git の hooks ディレクトリを確認できません。'
+# 確認後に core.hooksPath が変わっても、共有の hooks ディレクトリには書き込まない。
+hooks=$(git rev-parse --git-common-dir)/hooks || unavailable 'Git の hooks ディレクトリを確認できません。'
 target=$hooks/pre-push
 [[ -f "$source_hook" && ! -L "$source_hook" ]] || unavailable "正本 $source_hook が通常ファイルではありません。"
 [[ ! -L "$hooks" && ! -L "$target" ]] || unavailable 'hooks または pre-push がシンボリックリンクです。リンク先を確認し、README の手順で手動で統合してください。'
@@ -45,4 +46,5 @@ if [[ ! -f "$target" ]] || ! cmp -s "$source_hook" "$target"; then
     '以前の正本のコピーなら、差分を確認して退避し、再実行してください。別の hook なら退避し、退避した hook と .agents/hooks/pre-push に同じ標準入力を渡すよう手動で統合してください。'
 fi
 [[ -x "$target" ]] || unavailable "$target に実行権限がありません。" "内容を確認し、手動で chmod +x \"$target\" を実行してください。"
+[[ "$(git rev-parse --git-path hooks)" == "$hooks" ]] || unavailable "Git が $hooks を参照していません。core.hooksPath を確認してください。"
 echo "pre-push: 有効 ($target)"
