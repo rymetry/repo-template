@@ -6,7 +6,8 @@ script="$root/.github/scripts/setup-repo.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # hook や rebase から呼ばれたときに、呼び出し元のリポジトリを操作しない。
-unset $(git rev-parse --local-env-vars)
+repository_vars=$(git rev-parse --local-env-vars) || exit 1
+unset $repository_vars
 export PATH="$tmp:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_ALLOW_PROTOCOL=file
 export events="$tmp/events"
