@@ -4,9 +4,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-# hook や rebase から呼ばれたときに、呼び出し元のリポジトリを操作しない。
-repository_vars=$(git rev-parse --local-env-vars) || exit 1
-unset $repository_vars
+# 呼び出し元の Git の環境変数を引き継ぐと、外部のリポジトリを変更することがある。
+unset ${!GIT_@}
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
 export GIT_AUTHOR_NAME=Tester GIT_AUTHOR_EMAIL=test@example.org
 export GIT_COMMITTER_NAME=Tester GIT_COMMITTER_EMAIL=test@example.org
