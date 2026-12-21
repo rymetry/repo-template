@@ -97,6 +97,9 @@ git config --unset remote.origin.mirror
 
 reject main origin "HEAD:$main"
 reject main origin --delete "$main"
+# 新規の参照は後ろに並ぶため、main が先頭の場合と末尾の場合の両方を確認する。
+reject main origin HEAD:refs/heads/another "HEAD:$main"
+allow refs/heads/another "$base" origin "$base:refs/heads/another"
 reject main origin HEAD:refs/heads/another "HEAD:$main"
 reject main origin "HEAD^{/publish release}:$main"
 git config remote.origin.push "refs/heads/feature:$main"
