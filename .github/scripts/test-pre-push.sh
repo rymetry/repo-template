@@ -91,6 +91,7 @@ bash "$installer" --check
 allow refs/heads/feature "$release" origin feature
 git config remote.origin.mirror true
 reject mirror origin
+GIT_CONFIG=/dev/null reject mirror origin
 if "$hook" origin "$remote" </dev/null >"$tmp/log" 2>&1; then fail 'empty mirror input'; fi
 grep -q '^pre-push: mirror' "$tmp/log" || fail 'empty mirror reason'
 git config --unset remote.origin.mirror
@@ -101,6 +102,10 @@ reject main origin --delete "$main"
 reject main origin HEAD:refs/heads/another "HEAD:$main"
 allow refs/heads/another "$base" origin "$base:refs/heads/another"
 reject main origin HEAD:refs/heads/another "HEAD:$main"
+if printf 'HEAD %s %s %s' "$release" "$main" "$base" | "$hook" origin "$remote" >"$tmp/log" 2>&1; then
+  fail 'unterminated update line'
+fi
+grep -q '^pre-push: main' "$tmp/log" || fail 'unterminated update reason'
 reject main origin "HEAD^{/publish release}:$main"
 git config remote.origin.push "refs/heads/feature:$main"
 reject main origin
@@ -148,6 +153,7 @@ for scenario in existing custom; do
     hook=custom-hooks/pre-push
     reason=core.hooksPath
     inactive "$reason"
+    GIT_CONFIG=/dev/null inactive "$reason"
     [[ ! -e "$hook" ]] || fail 'installed in custom hooks directory'
   else
     reason=既存
