@@ -5,6 +5,9 @@ set -uo pipefail
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"
 failures=0
 
+# テストの送信先を、実行者の remote.*.push などの設定に左右させない。
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
 expect() {
   local label="$1" expected="$2" actual="$3"
   if [ "$expected" = "$actual" ]; then
@@ -82,6 +85,17 @@ expect_both deny 'git push -f origin :'
 expect_both deny 'git push origin +:'
 expect_both deny 'git push -f origin "refs/heads/*:refs/heads/*"'
 expect_both deny 'git push origin "+refs/heads/*:refs/heads/*"'
+expect_both deny 'git push --force origin refs/heads/\*:refs/heads/\*'
+expect_both allow 'git push --force origin refs/heads/\*:refs/heads/review/\*'
+expect_both allow "git push origin +: '^refs/heads/main'"
+expect_both allow "git push --force origin 'refs/heads/*:refs/heads/*' '^refs/heads/ma*'"
+expect_both deny "git push origin +: '^refs/heads/feature'"
+expect_both deny "git push origin +: '^main'"
+expect_both deny 'git push origin +: # ^refs/heads/main'
+expect_both allow "git push -f origin '^refs/heads/main' ':'"
+expect_both deny "git push origin +feature:main '^refs/heads/feature'"
+expect_both allow 'git push --force-if-includes origin :'
+expect_both deny 'git push --force-if-includes --force-with-lease origin :'
 expect_both allow 'git push origin :'
 expect_both allow 'git push origin +feature :'
 expect_both allow 'git push origin +feature "refs/heads/*:refs/heads/*"'
@@ -100,6 +114,49 @@ expect_both allow 'git push -f --tags origin'
 expect_both deny 'git push -f --follow-tags origin'
 expect_both allow 'git push -f origin HEAD'
 expect_both allow 'git -c push.default=current push -f origin'
+expect_both deny 'git push -f --recurse-submodules check origin'
+expect_both deny 'git push -f --receive-pack git-receive-pack origin'
+expect_both deny 'git push -f --exec git-receive-pack origin'
+expect_both allow 'git push -f --recurse-submodules check origin feature'
+
+# コマンドの指定、リモートの push 設定、push.default の順で送信先が決まる。
+git -C "$repository" config remote.origin.push feature
+expect_both allow 'git push --force-with-lease origin'
+expect_both deny 'git push --force-with-lease origin main'
+git -C "$repository" config --add remote.origin.push ':'
+expect_both deny 'git -c push.default=current push --force origin'
+git -C "$repository" config --replace-all remote.origin.push ':'
+git -C "$repository" config push.default current
+expect_both deny 'git push --force-with-lease origin'
+expect_both allow 'git push --force-with-lease origin feature'
+expect_both allow 'git push --force-with-lease other'
+expect_both allow 'git push origin'
+git -C "$repository" config remote.origin.push '+:'
+expect_both deny 'git push origin'
+git -C "$repository" config --add remote.origin.push '^refs/heads/main'
+expect_both allow 'git push origin'
+git -C "$repository" config --unset-all remote.origin.push
+
+git -C "$repository" config branch.feature.remote origin
+git -C "$repository" config branch.feature.merge refs/heads/main
+git -C "$repository" config push.default upstream
+expect_both deny 'git push --force-with-lease origin'
+expect_both deny 'git push -f'
+expect_both allow 'git push --force-with-lease origin HEAD'
+expect_both allow 'git -c push.default=current push -f origin'
+git -C "$repository" config branch.feature.merge refs/heads/feature
+expect_both allow 'git push -f origin'
+git -C "$repository" config remote.other.push ':'
+git -C "$repository" config remote.pushDefault other
+expect_both deny 'git push -f'
+git -C "$repository" config branch.feature.pushRemote origin
+expect_both allow 'git push -f'
+expect_both deny 'git push -f --repo=other'
+expect_both deny 'git push -f --repo other'
+git -C "$repository" config --remove-section branch.feature
+git -C "$repository" config --remove-section remote.other
+git -C "$repository" config --unset remote.pushDefault
+expect_both deny 'git -c remote.origin.push=+: push origin'
 git -C "$repository" config push.default current
 
 split_reason='Blocked: ブランチ切り替え後の宛先を確認できません。切り替えと force push を別々に実行してください。'
@@ -216,6 +273,19 @@ for path in /nonexistent "$broken_jq_dir"; do
     "$(printf '{"toolCall":{"args":{"CommandLine":"brew install jq"}}}' |
       PATH="$path" /bin/bash "$hooks_dir/pre-tool-use-json-decision.sh")"
 done
+# 実行対象と同じキーが別の場所にもあっても、指定の階層だけを判定する。
+expect 'policy checks the actual command after metadata without jq' "2 $jq_required_reason" \
+  "$(printf '%s' '{"metadata":{"command":"pwd"},"tool_input":{"command":"git push -f origin main"}}' |
+    result_of env PATH=/nonexistent /bin/bash "$hooks_dir/pre-tool-use-policy.sh")"
+expect 'policy ignores nested tool input without jq' "$allowed" \
+  "$(printf '%s' '{"metadata":[{"tool_input":{"command":"git push"}}],"tool_input":{"command":"brew install jq"}}' |
+    result_of env PATH=/nonexistent /bin/bash "$hooks_dir/pre-tool-use-policy.sh")"
+expect 'json decision checks the actual command after metadata without jq' "$jq_required_decision" \
+  "$(printf '%s' '{"toolCall":{"metadata":{"args":{"CommandLine":"pwd"}},"args":{"CommandLine":"git push -f origin main"}}}' |
+    PATH=/nonexistent /bin/bash "$hooks_dir/pre-tool-use-json-decision.sh")"
+expect 'json decision ignores nested tool calls without jq' '{"decision":"allow"}' \
+  "$(printf '%s' '{"metadata":{"toolCall":{"args":{"CommandLine":"git push"}}},"toolCall":{"args":{"CommandLine":"brew install jq"}}}' |
+    PATH=/nonexistent /bin/bash "$hooks_dir/pre-tool-use-json-decision.sh")"
 # パスや直前のユーザー発言にある git と push では止めない。
 expect 'policy ignores git and push in the working directory without jq' "$allowed" \
   "$(printf '{"cwd":"/work/github/web-push","tool_input":{"command":"brew install jq"}}' |
@@ -229,12 +299,17 @@ expect 'policy ignores the user message after an array without jq' "$allowed" \
 expect 'policy blocks a push in an array without jq' "2 $jq_required_reason" \
   "$(printf '{"tool_input":{"command":["git","push","origin","feature"]}}' |
     result_of env PATH=/nonexistent /bin/bash "$hooks_dir/pre-tool-use-policy.sh")"
-for payload in '{}' '{"tool_input":{"command":""}}' '{"tool_input":{"command":[]}}' '{"tool_input":{"command":[""," "]}}'; do
-  expect "policy rejects an absent or empty command without jq: $payload" "$missing_command" \
+for payload in '{}' '{"command":"ls"}' '{"tool_input":{"metadata":{"command":"ls"}}}' \
+  '{"tool_input":{"command":"ls","command":"git push"}}' '{"tool_input":{"command":"ls"},"tool_input":{}}' \
+  '{"tool_input":{"command":"\u0067it push"}}' '{"tool_input":{"command":"ls"}}{}' \
+  '{"tool_input":{"command":""}}' '{"tool_input":{"command":[]}}' '{"tool_input":{"command":[""," "]}}'; do
+  expect "policy rejects an invalid command payload without jq: $payload" "$missing_command" \
     "$(printf '%s' "$payload" | result_of env PATH=/nonexistent /bin/bash "$hooks_dir/pre-tool-use-policy.sh")"
 done
-for payload in '{}' '{"toolCall":{"args":{"CommandLine":""}}}'; do
-  expect "json decision denies an absent or empty command without jq: $payload" \
+for payload in '{}' '{"CommandLine":"ls"}' '{"toolCall":{"CommandLine":"ls"}}' \
+  '{"toolCall":{"args":{"CommandLine":"ls"},"args":{"CommandLine":"git push"}}}' \
+  '{"toolCall":{"args":{"CommandLine":""}}}'; do
+  expect "json decision denies an invalid command payload without jq: $payload" \
     '{"decision":"deny","reason":"hook が実行するコマンドを入力から取り出せませんでした。"}' \
     "$(printf '%s' "$payload" | PATH=/nonexistent /bin/bash "$hooks_dir/pre-tool-use-json-decision.sh")"
 done
