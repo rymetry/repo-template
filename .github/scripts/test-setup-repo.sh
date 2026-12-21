@@ -79,7 +79,7 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
   git config user.name Tester
   git config user.email test@example.org
   echo '{{YEAR}} {{AUTHOR}}' >LICENSE
-  echo 'https://github.com/{{REPO}}/security' >SECURITY.md
+  echo '[報告先](https://github.com/{{REPO}}/security/advisories/new) [参考](https://github.com/other/guide)' >SECURITY.md
   echo original >other
   case "$scenario" in
     staged_again|unchanged)
@@ -145,7 +145,8 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
       check test "$(git rev-parse HEAD^)" = "$head"
       check test "$(git diff --name-only "$head" HEAD)" = $'LICENSE\nSECURITY.md'
       check test "$(git show HEAD:LICENSE)" = "$(date +%Y) owner"
-      check test "$(git show HEAD:SECURITY.md)" = 'https://github.com/owner/project/security'
+      check test "$(git show HEAD:SECURITY.md)" = \
+        "[報告先]($fixture_url/security/advisories/new) [参考](https://github.com/other/guide)"
       check test "$(grep '^--base ' "$events")" = '--base main'
       check test "$(grep '^--head ' "$events")" = "--head $branch"
       if [[ "$scenario" == before_commit ]]; then
