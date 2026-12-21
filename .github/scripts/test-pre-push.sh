@@ -86,12 +86,11 @@ bash "$installer"
 bash "$installer" --check
 [[ -x "$hook" && ! -L "$hook" ]] && cmp "$source_hook" "$hook" || fail 'installed copy'
 
+allow refs/heads/feature "$release" origin feature
 git config remote.origin.mirror true
 reject mirror origin
 if "$hook" origin "$remote" </dev/null >"$tmp/log" 2>&1; then fail 'empty mirror input'; fi
 grep -q '^pre-push: mirror' "$tmp/log" || fail 'empty mirror reason'
-git config remote.origin.mirror yes
-reject mirror origin
 git config --unset remote.origin.mirror
 
 reject main origin "HEAD:$main"
@@ -101,9 +100,10 @@ reject main origin "HEAD^{/publish release}:$main"
 git config remote.origin.push "refs/heads/feature:$main"
 reject main origin
 git config --unset remote.origin.push
-allow refs/heads/feature "$release" origin feature
 allow refs/heads/main-next "$release" origin 'HEAD^{/publish release}:refs/heads/main-next'
 allow refs/tags/main "$release" origin 'HEAD^{/publish release}:refs/tags/main'
+git config remote.origin.mirror yes
+reject mirror origin
 git config remote.origin.mirror false
 allow refs/heads/feature "$old" --force-with-lease=refs/heads/feature:"$release" origin "$old:refs/heads/feature"
 allow refs/heads/feature "$release" origin feature
