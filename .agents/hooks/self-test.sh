@@ -99,6 +99,11 @@ expect_both deny "git push -f origin 'feat(1)' main"
 expect_both deny "git push -f origin 'feat>one' main"
 expect_both deny "git push -f -o '' origin main"
 expect_both deny "bash -lc 'git push -f origin main'"
+expect_both deny "env bash -c 'git push -f origin main'"
+expect_both deny "bash -e -c 'git push -f origin main'"
+expect_both deny "bash --norc -euo pipefail -c 'git push -f origin main'"
+expect_both allow "env bash -c 'git push -f origin feature'"
+expect_both allow "bash -c 'echo ok' 'git push -f origin main'"
 expect_both allow 'git push -f origin feature # main'
 expect_both deny $'git push -f origin feature # main\ngit push -f origin main'
 expect_both allow "git push -f origin '^refs/heads/main' ':'"
@@ -133,6 +138,10 @@ expect_both deny 'git push -f -o ci.variable=MSG=ready\ now origin'
 expect_both allow 'git push -f -o "ci.variable=MSG=ready now" origin feature'
 expect_both allow 'git push -f origin HEAD'
 expect_both allow 'git -c push.default=current push -f origin'
+expect_both deny 'git push -fo ci.skip origin'
+expect_both deny 'git push -fofoo origin'
+expect_both allow 'git push -ofoo origin'
+expect_both allow 'git push -fo ci.skip origin feature'
 expect_both deny 'git push -f --recurse-submodules check origin'
 expect_both deny 'git push -f --receive-pack git-receive-pack origin'
 expect_both deny 'git push -f --exec git-receive-pack origin'
@@ -159,6 +168,13 @@ git -C "$repository" config --unset-all remote.origin.push
 git -C "$repository" config branch.feature.remote origin
 git -C "$repository" config branch.feature.merge refs/heads/main
 git -C "$repository" config push.default upstream
+git -C "$repository" config branch.main.merge refs/heads/feature
+expect_both deny 'git push -f origin main'
+git -C "$repository" config branch.main.remote origin
+expect_both allow 'git push -f origin main'
+git -C "$repository" config --add branch.main.merge refs/heads/other
+expect_both deny 'git push -f origin main'
+git -C "$repository" config --remove-section branch.main
 expect_both deny 'git push --force-with-lease origin feature'
 expect_both deny 'git push -f origin refs/heads/feature'
 expect_both allow 'git push -f origin feature:feature'
@@ -208,6 +224,11 @@ expect_both allow 'git push -f origin main'
 git -C "$repository" config --unset-all remote.origin.push
 
 git -C "$repository" config remote.origin.mirror true
+expect_both deny 'git push --all origin'
+expect_both deny 'git push --branches origin'
+expect_both deny 'git push --tags origin'
+expect_both deny 'git push --tags'
+expect_both allow 'git push --tags other'
 expect_both deny 'git push origin'
 expect_both deny 'git push'
 expect_both allow 'git push other'
@@ -294,6 +315,13 @@ git -C "$repository" -c tag.gpgSign=false tag main
 expect 'a tag named main exists' yes \
   "$(git -C "$repository" rev-parse -q --verify refs/tags/main >/dev/null && echo yes || echo no)"
 expect_both deny 'git push --force'
+git -C "$repository" -c tag.gpgSign=false tag release
+git -C "$repository" config remote.origin.push '+refs/tags/release:refs/heads/main'
+expect_both deny 'git push origin release'
+expect_both deny 'git push origin refs/tags/release'
+expect_both allow 'git push origin release:refs/tags/release'
+expect_both allow 'git push origin +release'
+git -C "$repository" config --unset-all remote.origin.push
 
 # ブランチが分からないときは main とみなす。
 git -C "$repository" checkout -q --detach
