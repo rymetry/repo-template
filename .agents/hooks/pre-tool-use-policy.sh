@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # エージェントが普通に書く main への force push を、実行前に止める。
-# 意図して回避する書き方(エイリアス、eval、変数やコマンド置換の中身など)は追わない。最後の守りは GitHub のブランチ保護に任せる。
+# 意図して回避する書き方(エイリアス、eval、変数の展開など)は追わない。最後の守りは GitHub のブランチ保護に任せる。
 set -uo pipefail
 
 field=command
@@ -116,11 +116,15 @@ split_reason='Blocked: ブランチ切り替え後の宛先を確認できませ
 
 # 送信元だけが指定された場合、Git は完全な参照名で最初に一致する設定を使う。
 map_source() {
-  local word="$1" settings="$2" mode="$3" ref spec src dst part
+  local word="$1" settings="$2" mode="$3" ref spec src dst part branch upstream remote_name
   case "$word" in
     refs/*) ref=$word ;;
     heads/*|tags/*) ref="refs/$word" ;;
-    *) ref="refs/heads/$word" ;;
+    *)
+      ref="refs/heads/$word"
+      if [[ -n $settings ]] && git -C "$cwd" show-ref --verify --quiet "refs/tags/$word"; then
+        ref="refs/tags/$word"
+      fi ;;
   esac
   while IFS= read -r spec; do
     [[ $spec == *:* && $spec != : && $spec != +: ]] || continue
@@ -139,15 +143,20 @@ map_source() {
   done <<<"$settings"
 
   if [[ $mode == upstream || $mode == tracking ]] && [[ $ref == refs/heads/* ]]; then
-    "${query[@]}" config --get --default "$word" "branch.${ref#refs/heads/}.merge"
-  else
-    printf '%s\n' "$word"
+    # Git は追跡先が一つに決まる場合だけ、指定されたブランチの宛先を変更する。
+    branch=${ref#refs/heads/}
+    remote_name="$("${query[@]}" config --get --default '' "branch.$branch.remote")" || return 1
+    upstream="$("${query[@]}" config --get-all "branch.$branch.merge")" || [ "$?" = 1 ] || return 1
+    if [[ -n $remote_name && -n $upstream && $upstream != *$'\n'* ]]; then
+      word=$upstream
+    fi
   fi
+  printf '%s\n' "$word"
 }
 
 # check_command の refspecs を、コマンドで省略された宛先と強制指定を補った形にする。
 resolve_refspecs() {
-  local remote="$1" force="$2" branch= key settings mode= remotes mirror i word
+  local remote="$1" force="$2" bulk="$3" branch= key settings mode= remotes mirror i word
   local sources=()
   if (( ${#refspecs[@]} )); then
     for i in "${!refspecs[@]}"; do
@@ -170,7 +179,9 @@ resolve_refspecs() {
 
   if [ "${#refspecs[@]}" = 0 ]; then
     mirror="$("${query[@]}" config --type=bool --get --default false "remote.$remote.mirror")" || return 1
+    # mirror 設定は --all や --tags と併用しても他の参照を上書き・削除する。
     if [ "$mirror" = true ]; then refspecs=('+refs/*'); return; fi
+    if [ -n "$bulk" ]; then refspecs=("$bulk"); return; fi
   fi
   settings="$("${query[@]}" config --get-all "remote.$remote.push")" || [ "$?" = 1 ] || return 1
   if [[ -n $settings && ${#refspecs[@]} == 0 ]]; then
@@ -210,13 +221,23 @@ may_force_after_switch() {
 }
 
 check_command() {
-  local state=start force=0 remote= repo_option= word destination current_branch=
+  local state=start force=0 remote= repo_option= bulk= word destination current_branch=
   local refspecs=() query=(git -C "$cwd")
   for word in "$@"; do
     case "$state" in
       start)
-        case "$word" in git|*/git) state=git ;; esac
+        case "${word##*/}" in
+          git) state=git ;;
+          sh|bash|zsh) state=shell ;;
+        esac
         ;;
+      shell)
+        case "$word" in --*) ;; -*c*) state=script ;; esac
+        ;;
+      script)
+        [ "$word" = -- ] && continue
+        check_line <<<"$word"
+        return ;;
       git)
         case "$word" in
           -C) state=git_option_value ;;
@@ -251,15 +272,18 @@ check_command() {
             ;;
           --force*) force=1 ;;
           # --mirror は force なしでも上書きする。
-          --all|--branches) refspecs+=('refs/heads/*') ;;
+          --all|--branches) bulk='refs/heads/*' ;;
           --mirror) refspecs+=('+refs/*') ;;
-          --tags) refspecs+=('refs/tags/*') ;;
+          --tags) bulk='refs/tags/*' ;;
           --repo) state=repo_value ;;
           --repo=*) repo_option="${word#*=}" ;;
           -o|--push-option|--recurse-submodules|--exec|--receive-pack) state=push_option_value ;;
           --*) ;;
-          # -uf のようにまとめた短いオプションも見る。
-          -*) case "$word" in *f*) force=1 ;; esac ;;
+          # -fo は次の引数を、-ofoo は foo を push オプションの値にする。
+          -*)
+            case "${word%%o*}" in *f*) force=1 ;; esac
+            if [ -z "${word#*o}" ]; then state=push_option_value; fi
+            ;;
           *)
             # 最初の位置引数はリモートで、refspec はその後に続く。
             if [ -z "$remote" ]; then remote="$word"; else refspecs+=("$word"); fi
@@ -272,11 +296,11 @@ check_command() {
   [ "$state" = push ] || return
   remote=${remote:-$repo_option}
   if [[ $branch_changed == 1 && ${#refspecs[@]} == 0 ]]; then
-    if [ "$force" = 1 ] || { [ -z "$remote" ] && may_force_after_switch 2>/dev/null; }; then
+    if [[ $force == 1 && -z $bulk ]] || { [ -z "$remote" ] && may_force_after_switch 2>/dev/null; }; then
       deny "$split_reason"
     fi
   fi
-  resolve_refspecs "$remote" "$force" 2>/dev/null ||
+  resolve_refspecs "$remote" "$force" "$bulk" 2>/dev/null ||
     deny 'Git の送信先を確認できません。リモートと宛先を明示してください。'
 
   # 除外は指定順に関係なく、送信先の完全な参照名に対して適用される。
@@ -340,10 +364,7 @@ check_line() {
     fi
     [[ $ch == [[:space:]] ]] && continue
     if (( ${#args[@]} )); then
-      case "${args[0]##*/}" in
-        sh|bash|zsh) if [[ ${args[1]-} == -*c* ]]; then check_line <<<"${args[2]-}"; fi ;;
-        *) check_command "${args[@]}" ;;
-      esac
+      check_command "${args[@]}"
     fi
     [[ -n $end && $ch == "$end" ]] && return
     args=()
