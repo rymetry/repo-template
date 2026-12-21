@@ -145,6 +145,9 @@ expect_both allow 'git push -fo ci.skip origin feature'
 expect_both deny 'git push -f --recurse-submodules check origin'
 expect_both deny 'git push -f --receive-pack git-receive-pack origin'
 expect_both deny 'git push -f --exec git-receive-pack origin'
+expect_both deny 'git push -f --recu check origin'
+expect_both deny 'git push -f --rece git-receive-pack origin'
+expect_both deny 'git push -f --e git-receive-pack origin'
 expect_both allow 'git push -f --recurse-submodules check origin feature'
 
 # コマンドの指定、リモートの push 設定、push.default の順で送信先が決まる。
@@ -194,6 +197,8 @@ git -C "$repository" config branch.feature.pushRemote origin
 expect_both allow 'git push -f'
 expect_both deny 'git push -f --repo=other'
 expect_both deny 'git push -f --repo other'
+expect_both deny 'git push -f --rep=other'
+expect_both deny 'git push -f --rep origin other'
 git -C "$repository" config --remove-section branch.feature
 git -C "$repository" config --remove-section remote.other
 git -C "$repository" config --unset remote.pushDefault
@@ -239,6 +244,13 @@ expect_both allow 'git push -fd origin tag main'
 expect_both allow 'git push --force --delete origin tag main feature'
 expect_both deny 'git push -fd origin tag release main'
 expect_both deny 'git push -fd origin main tag release'
+expect_both deny 'git push --force --delete origin --push-opt tag main'
+expect_both deny 'git push -fd origin --pu=tag main'
+expect_both deny 'git push --pu -- -fd origin main'
+expect_both allow 'git push -d origin --pu --force main'
+expect_both deny 'git push -fd origin -- tag -v main'
+expect_both allow 'git push -fd origin -- tag -v feature'
+expect_both deny 'git push -fd --end-of-options origin tag --push-option main'
 expect_both deny 'git push --force-with-lease origin :main'
 git -C "$repository" config --add remote.origin.push '^refs/heads/main'
 expect_both allow 'git push -f origin main'
