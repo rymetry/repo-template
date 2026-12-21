@@ -21,6 +21,8 @@ clone 直後の `main` で実行します。未コミットの変更、未追跡
 bash .github/scripts/setup-repo.sh
 ```
 
+この clone に [main への直接 push を防ぐ hook](#main-への直接-push-を防ぐ) を導入します。既存の hook や設定と競合した場合は、未導入の理由を表示して GitHub の設定を続けます。
+
 置換する箇所があれば、スクリプトが `chore/setup-repo` ブランチに `LICENSE` と `SECURITY.md` の変更だけをコミットして push し、`main` への PR を作ります。PR の差分と CI を確認してマージし、次のコマンドで手元の `main` を更新してください。
 
 ```bash
@@ -32,7 +34,7 @@ git pull --ff-only
 
 ブランチの切り替え時に作業中の変更が見つかった場合や、コミットに置換以外の差分が含まれる場合は、push せずに停止します。手元の変更とコミットは残るので、`git status` と `git log -1 -p` で確認してください。
 
-置換済みの場合は GitHub の設定だけを行います。コミット、push、PR の作成は行いません。
+置換済みの場合も hook の導入と GitHub の設定を行います。コミット、push、PR の作成は行いません。
 
 | 設定 | 内容 |
 |------|------|
@@ -56,8 +58,45 @@ pnpm install
 
 ### 4. README と AGENTS.md を書き換える
 
-- このファイルをプロジェクト固有の内容に置き換えてください。
+- このファイルをプロジェクト固有の内容に置き換えてください。clone ごとの hook 導入手順は残してください。
 - `AGENTS.md` にプロジェクト概要と、必須検証・追加検証のコマンドと実行条件を記載してください。
+
+## main への直接 push を防ぐ
+
+### clone ごとに導入する
+
+初回の `setup-repo.sh` で導入済みなら、確認だけで済みます。別の環境で clone したときや既存のリポジトリに取り込んだときは、ルートで次の両方を実行してください。GitHub の設定は変わりません。
+
+```bash
+bash .github/scripts/install-pre-push.sh
+bash .github/scripts/install-pre-push.sh --check
+```
+
+`pre-push: 有効` と表示されれば、Git が参照する場所に正本と同じ内容の実行可能なファイルがあります。`--check` は確認だけを行います。未導入や競合の場合は理由を表示し、終了コード 1 を返します。
+
+正本は [`.agents/hooks/pre-push`](.agents/hooks/pre-push) です。Git の hooks ディレクトリにコピーするので、正本がない古いブランチや、同じディレクトリを共有する別の worktree でも動きます。再実行しても同じコピーがあれば何も変更しません。正本を更新したときはコピーとの差分を確認し、以前のコピーを退避してから再実行してください。
+
+### 既存の hook と競合したとき
+
+既存の `pre-push` や `core.hooksPath` は上書きしません。自動で連結すると、先に動く hook が標準入力を読み切り、後続の hook が更新先を確認できないためです。
+
+1. `git config --show-origin --get core.hooksPath` で設定元を確認します。未設定なら `git rev-parse --git-path hooks/pre-push` で配置先を確認します。
+2. 独自の hooks ディレクトリに `pre-push` がなければ、適用範囲を確認して正本を `pre-push` としてコピーし、実行権限を付けます。複数のリポジトリで共有する場所には、このリポジトリだけの判定を直接置かないでください。
+3. 既存の hook があれば退避し、両方の処理に同じ引数と標準入力の全行を渡すように統合します。どちらかが失敗したら push を止めてください。
+4. 独自の設定や手動で統合した hook は、`--check` では未導入と表示されます。テスト用のリモートで既存の処理が動き、`main` への更新が拒否されることを確認してください。
+
+### 保護の範囲と緊急対応
+
+人とエージェントのどちらが実行しても、[Git の pre-push](https://git-scm.com/docs/githooks#_pre_push) は送信先ごとに次の判定を行います。
+
+- 送信先の `remote.<name>.mirror` が有効なら、更新行がなくても拒否します。
+- 更新先に `refs/heads/main` があれば、通常更新、強制更新、削除を含めてその送信先への push 全体を拒否します。作業ブランチに push して PR を作成してください。ミラー設定が無効または未設定なら、作業ブランチやタグだけの送信は `refs/tags/main` も含めて許可します。
+
+複数のリモートに送信するときは、別のリモートで完了した更新を取り消せません。
+
+従来のコマンド実行前の検査より、明示的な `git push --mirror` の保護範囲が狭くなります。リモートにしかない `main` の暗黙の削除は Git が hook に通知しないことがあります。ミラー設定も無効または未設定なら、この削除は検出できません。エージェントによる明示的なミラー送信は原則禁止です。
+
+ローカルの hook は導入した環境で Git が呼び出した場合にだけ動きます。GitHub のブランチ保護も併用してください。緊急対応時は管理者が GitHub 側の例外を利用できます。管理者が手元で push するときもこの hook は動きます。
 
 ## AI エージェント
 
@@ -68,14 +107,11 @@ pnpm install
 | **正本** | `AGENTS.md` | `.agents/skills/` | `.agents/hooks/` |
 | **Claude Code** | `CLAUDE.md` が `AGENTS.md` を取り込む | `.claude/skills/` のシンボリックリンク | `.claude/settings.json` |
 | **Codex** | `AGENTS.md` を直接読む | `.agents/skills/` を直接読む | `.codex/hooks.json` |
-| **Antigravity** | `AGENTS.md` を直接読む | `.agents/skills/` を直接読む | `.agents/hooks.json` |
+| **Antigravity** | `AGENTS.md` を直接読む | `.agents/skills/` を直接読む | 専用の設定なし |
 
 - Codex の hook は、プロジェクトを信頼し、`/hooks` で各 hook を承認すると有効になります。
-- コマンド実行前の hook には `jq` が必要です。導入前も所定の項目からコマンドを読み取れれば `brew install jq` などを実行できます。`git push` を含む場合、コマンドの項目が重複する場合、コマンドに Unicode エスケープがある場合は、`jq` を導入するまで実行を止めます。
-- `main` を含む一括の強制 push も止めます。ブランチ名だけを指定した場合も、`remote.<name>.push` と `push.default` から宛先を確認します。`remote.<name>.mirror` による強制更新も検査します。ブランチ切り替え後の宛先が確定できない場合は、切り替えと push を別々に実行してください。エイリアス、変数展開、`cd` や `git -C` による移動先までは追わないため、GitHub のブランチ保護も使ってください。
-- Antigravity はコマンド実行前だけ検査します。実行場所には `toolCall.args.Cwd` を使い、指定がなければ `cwd` を使います。
 - Claude Code と Codex は終了時に、リポジトリ全体の追跡ファイルとステージを検査します。コンフリクトマーカーが残っている場合と検査に失敗した場合を区別し、再度の終了時は警告を表示します。作業範囲外の衝突は変更せず、未解決と報告してください。
-- 別のエージェントをつなぐときは、そのエージェントの設定ファイルから `.agents/hooks/` のスクリプトを呼びます。終了コード 2 でブロックできるなら `pre-tool-use-policy.sh` を、標準出力の JSON で可否を受け取るなら `pre-tool-use-json-decision.sh` を使います。後者が読める入力は Antigravity の形(`toolCall.args.CommandLine`)だけで、形が違うとすべてのコマンドを拒否するため、スクリプトにその形を足し、`self-test.sh` にケースを足してください。
+- 終了時の再試行の判定には `jq` を使います。判定できない場合は警告を表示します。Git の `pre-push` には不要です。
 - `.claude/skills/` はシンボリックリンクです。Windows では、clone する前に Git の `core.symlinks` を有効にしてください(開発者モードか管理者権限が必要です)。無効のままだとリンクがテキストファイルになり、Claude Code がスキルを読めず、`sync-skills.sh` も失敗します。
 
 ### スキル
@@ -125,11 +161,9 @@ CLAUDE.md                              # Claude Code 用に AGENTS.md を取り�
     mutator/                           # @mizchi/mutator の写し
     mutation-test-loop/                # 同上
   hooks/
-    pre-tool-use-policy.sh             # main への force push をブロック
+    pre-push                           # main への直接 push と設定によるミラー送信を拒否
     stop-verify.sh                     # コンフリクトマーカー検出
-    pre-tool-use-json-decision.sh      # 判定結果を JSON で返す(Antigravity が使う)
     self-test.sh                       # hook の動作・設定と自前スキルの参照を検査
-  hooks.json                           # Antigravity の hook 設定
 .claude/
   settings.json                        # Claude Code の hook 設定
   skills/                              # .agents/skills/ へのシンボリックリンク
@@ -146,7 +180,9 @@ CLAUDE.md                              # Claude Code 用に AGENTS.md を取り�
     config.yml                         # blank issue 許可
   PULL_REQUEST_TEMPLATE.md             # PR テンプレート
   scripts/
-    setup-repo.sh                      # GitHub 設定と初期設定用 PR の作成
+    install-pre-push.sh                # Git の pre-push の導入と確認
+    test-pre-push.sh                   # 一時リポジトリで導入と push の可否を検査
+    setup-repo.sh                      # hook の導入、GitHub 設定と初期設定用 PR の作成
     test-setup-repo.sh                 # 一時リポジトリを使ったセットアップの自己検査
     sync-skills.sh                     # パッケージ同梱のスキルを写す
 package.json                           # mutator(変異テスト)
