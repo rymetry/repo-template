@@ -114,7 +114,6 @@ unquoted=${command_line//\"/}
 branch_changed=0
 split_reason='Blocked: ブランチ切り替え後の宛先を確認できません。切り替えと force push を別々に実行してください。'
 
-# Git は設定の各 refspec を宛先側から逆にたどり、得た送信元が除外指定に一致すると設定の変換を使わない。
 excluded() {
   local ref="$1" settings="$2" spec src key part sources=()
   while IFS= read -r spec; do
@@ -307,7 +306,8 @@ check_command() {
           --all|--branches) bulk='refs/heads/*' ;;
           --mirror) refspecs+=('+refs/*') ;;
           --tags) bulk='refs/tags/*' ;;
-          --delete) delete=1 ;;
+          --de|--del|--dele|--delet|--delete) delete=1 ;;
+          --no-de|--no-del|--no-dele|--no-delet|--no-delete) delete=0 ;;
           --repo) state=repo_value ;;
           --repo=*) repo_option="${word#*=}" ;;
           -o|--push-option|--recurse-submodules|--exec|--receive-pack) state=push_option_value ;;
@@ -329,10 +329,17 @@ check_command() {
 
   [ "$state" = push ] || return
   remote=${remote:-$repo_option}
-  # --delete では、Git は引数を送信元として変換せず、そのまま削除先にする。
+  # --delete ではブランチ名をそのまま削除先にし、tag と直後の名前は一つのタグにまとめる。
   if [ "$delete" = 1 ]; then
     for i in "${!refspecs[@]}"; do
-      case "${refspecs[i]}" in *:*) ;; *) refspecs[i]=":${refspecs[i]}" ;; esac
+      case "${refspecs[i]}" in
+        tag)
+          [[ -n ${refspecs[i+1]-} ]] || break
+          unset 'refspecs[i]'
+          refspecs[i+1]=":refs/tags/${refspecs[i+1]}" ;;
+        *:*) ;;
+        *) refspecs[i]=":${refspecs[i]}" ;;
+      esac
     done
   fi
   if [[ $branch_changed == 1 && ${#refspecs[@]} == 0 ]]; then
