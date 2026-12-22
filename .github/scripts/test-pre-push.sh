@@ -281,7 +281,7 @@ for variables in 'GIT_DIR=../.git GIT_WORK_TREE=..' 'GIT_DIR=../../.git GIT_WORK
   export $variables
   installer="../$installer" inactive 'ありません' --check
   bash "../$installer" >"$tmp/log" 2>&1
-  grep -q '^注意: GIT_DIR' "$tmp/log" && grep -q "有効.*$(cd .. && pwd -P)" "$tmp/log" || fail "missing notice: $variables"
+  grep -q '^注意: GIT_DIR' "$tmp/log" && grep -Fq "リポジトリ: $(cd .. && pwd -P)" "$tmp/log" || fail "missing notice: $variables"
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
   [[ -x ../.git/hooks/pre-push && ! -e ../../.git/hooks/pre-push ]] || fail "installed according to $variables"
   rm ../.git/hooks/pre-push
@@ -298,8 +298,9 @@ git pull -q --ff-only
 inactive CRLF --check
 inactive CRLF
 [[ ! -e .git/hooks/pre-push ]] || fail 'installed a hook with CRLF'
-rm "$source_hook"
-git checkout -q -- "$source_hook"
+# 新しく clone し直せば、同じ設定でも導入できること。
+git clone -q -c core.autocrlf=true "$tmp/clone" "$tmp/crlf-new"
+cd "$tmp/crlf-new"
 bash "$installer"
 git remote set-url origin "$remote"
 allow refs/heads/crlf "$release" origin "$release:refs/heads/crlf"

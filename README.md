@@ -80,17 +80,7 @@ bash .github/scripts/install-pre-push.sh --check
 
 ### 改行が CRLF のまま残ったとき
 
-`core.autocrlf=true` で作った以前の clone を更新すると、内容が変わらないスクリプトは CRLF のまま残り、実行できません。次の手順で LF に直します。
-
-1. `git status --short` で未コミットの変更がないことを確認します。あれば、先にコミットか退避をしてください。
-2. 次のコマンドでスクリプトを取り出し直します。
-
-   ```bash
-   git ls-files -z '*.sh' .agents/hooks/pre-push | xargs -0 rm
-   git checkout -- '*.sh' .agents/hooks/pre-push
-   ```
-
-3. もう一度導入します。CRLF の hook を導入済みなら「正本と異なります」と表示されるので、`.git/hooks/pre-push` を退避してから再実行してください。
+`core.autocrlf=true` で作った以前の clone を更新しても、内容が変わらないスクリプトは CRLF のまま残り、実行できません。新しく clone し直して、そこで導入してください。元の clone にあるコミットしていない変更や push していないブランチは、新しい clone に移し終えるまで残してください。
 
 ### 既存の hook と競合したとき
 

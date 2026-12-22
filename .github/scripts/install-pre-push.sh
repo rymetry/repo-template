@@ -50,7 +50,7 @@ target=$hooks/pre-push
 [[ -f "$source_hook" && ! -L "$source_hook" ]] || unavailable "正本 $source_hook が通常ファイルではありません。"
 if grep -q $'\r' "$source_hook"; then
   unavailable "正本 $source_hook の改行が CRLF のため、実行できません。" \
-    "git status --short で未コミットの変更がないことを確かめ、rm $source_hook && git checkout -- $source_hook で取り出し直してから、再実行してください。"
+    '更新前の clone では CRLF のまま残ります。新しく clone し直して、そこで導入してください。元の clone は、変更を移し終えるまで残してください。'
 fi
 reject_links() {
   [[ ! -L "$hooks" && ! -L "$target" ]] || unavailable 'hooks または pre-push がシンボリックリンクです。リンク先を確認し、README の手順で手動で統合してください。'
