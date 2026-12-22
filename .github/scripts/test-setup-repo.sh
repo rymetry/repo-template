@@ -90,7 +90,7 @@ check() {
 for scenario in staged staged_again unstaged untracked ahead other_branch local_branch remote_branch \
   push_other push_multiple gh_other gh_host invalid_url concurrent checkout before_commit commit \
   GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
-  other_directory copy \
+  other_directory shared_directory copy copy_scripts \
   success newline ssh unchanged repository alerts actions protection scanning all; do
   cd "$tmp"
   directory=$scenario
@@ -124,11 +124,11 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
   other="$tmp/$scenario-other"
   case "$scenario" in
     ssh) ;;
-    GIT_*|other_directory|copy)
+    GIT_*|other_directory|shared_directory|copy|copy_scripts)
       # 誤って対象にすると、設定を最後まで進められる状態にする。
       cp -R . "$other" ;;
     *)
-      printf '%s\n' '#!/bin/sh' >.git/hooks/pre-push
+      printf '%s\n' '#!/bin/sh' 'echo existing >>"$events"' >.git/hooks/pre-push
       chmod +x .git/hooks/pre-push ;;
   esac
 
@@ -165,12 +165,26 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
     GIT_INDEX_FILE) run=(env "$scenario=$other/.git/index" "${run[@]}") ;;
     GIT_*) run=(env "$scenario=$other/.git/objects" "${run[@]}") ;;
     other_directory) run=(bash "$PWD/$script") start="$other" ;;
+    shared_directory)
+      # 起動場所のリポジトリが、スクリプトのディレクトリをリンクで共有している。
+      run=(bash "$PWD/$script") start="$other"
+      rm -r "$other/.github/scripts"
+      ln -s "$PWD/.github/scripts" "$other/.github/scripts"
+      git -C "$other" add .github
+      git -C "$other" commit -qm shared
+      git -C "$other" update-ref refs/remotes/origin/main HEAD ;;
     copy)
       # Git 管理外の写しから実行すると、写しを含む外側のリポジトリが見つかる。
       mkdir copy
       cp -R .agents .github copy/
       echo copy/ >>.git/info/exclude
       start=copy ;;
+    copy_scripts)
+      # 正規の場所と同じ深さなので、2 階層上は対象のリポジトリになる。
+      mkdir copy
+      cp -R .github/scripts copy/
+      echo copy/ >>.git/info/exclude
+      run=(bash copy/scripts/setup-repo.sh) ;;
     before_commit|concurrent|repository|alerts|actions|protection|scanning|all) fail="$scenario" ;;
   esac
   before=$(state)
@@ -188,6 +202,7 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
         check bash .github/scripts/install-pre-push.sh --check
       else
         check grep -q 'pre-push: 未導入' "$tmp/log"
+        check test "$(grep -cx existing "$events")" = 1
       fi
       check test "$(grep -cx push "$events")" = 1
       check test "$(git --git-dir="$remote/project.git" rev-parse main)" = "$head"
@@ -249,7 +264,7 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
               check grep -q 'origin' "$tmp/log"
               check test "$(grep -c private-marker "$tmp/log")" = 0 ;;
             GIT_*) check grep -Eq "unset .*$scenario " "$tmp/log" ;;
-            other_directory|copy) check grep -Fq '.github/scripts/ にありません' "$tmp/log" ;;
+            other_directory|shared_directory|copy|copy_scripts) check grep -Fq '.github/scripts/ にありません' "$tmp/log" ;;
             local_branch|remote_branch) check grep -q 'chore/setup-repo' "$tmp/log" ;;
             ahead|other_branch) check grep -q 'main' "$tmp/log" ;;
             *) check grep -q '未コミット' "$tmp/log" ;;
