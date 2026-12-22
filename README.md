@@ -153,7 +153,7 @@ husky のようにファイル名で処理を選ぶ hook は、改名すると�
 | **Codex** | `AGENTS.md` を直接読む | `.agents/skills/` を直接読む | `.codex/hooks.json` |
 | **Antigravity** | `AGENTS.md` を直接読む | `.agents/skills/` を直接読む | 専用の設定なし |
 
-- Codex の hook は、プロジェクトを信頼し、`/hooks` で各 hook を承認すると有効になります。
+- Codex の hook は、プロジェクトを信頼し、`/hooks` で各 hook を承認すると有効になります。hook の設定が変わったときは、[承認し直すまで動きません](https://developers.openai.com/codex/hooks#review-and-trust-hooks)。
 - Claude Code と Codex は終了時に、セッションの作業フォルダーがあるリポジトリ全体の追跡ファイルとステージを検査します。ワークツリーなら、そのワークツリーが対象です。コンフリクトマーカーが残っている場合と検査に失敗した場合を区別し、再度の終了時は警告を表示します。作業範囲外の衝突は変更せず、未解決と報告してください。
 - 作業フォルダーと、再度の終了かどうかの判定には `jq` を使います。`jq` がない環境では、hook の起動場所を検査し、コンフリクトマーカーがなくても終了のたびに警告を表示します。終了は止めません。Git の `pre-push` には不要です。
 - `.claude/skills/` はシンボリックリンクです。Windows では、clone する前に Git の `core.symlinks` を有効にしてください(開発者モードか管理者権限が必要です)。無効のままだとリンクがテキストファイルになり、Claude Code がスキルを読めず、`sync-skills.sh` も失敗します。
