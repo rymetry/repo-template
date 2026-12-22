@@ -69,13 +69,15 @@ echo "$*" >>"$events"
 STUB
 chmod +x "$tmp/gh" "$tmp/bin/git"
 
-# ブランチ、変更、hook の一覧。対象にしてはいけない別のリポジトリがあれば、それも含める。
+# 作業ツリーと .git の中身。対象にしてはいけない別のリポジトリがあれば、それも含める。
+# index と objects は、内容が変わらなくても書き換わることがあるので、status で比べる。
 state() {
   local repository
   for repository in . "$tmp/$scenario-other"; do
     [[ -d "$repository" ]] || continue
     git -C "$repository" status --porcelain --branch || return
-    ls "$repository/.git/hooks" || return
+    find "$repository" -type f ! -path '*/.git/index' ! -path '*/.git/objects/*' -exec cksum {} + |
+      sort || return
   done
 }
 
