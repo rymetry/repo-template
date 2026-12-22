@@ -96,7 +96,9 @@ bash .github/scripts/install-pre-push.sh --check
    - **複数のリポジトリで共有**：正本を `pre-push` として直接置くと、ほかのリポジトリの push にも制限が及びます。下の例のように、対象のリポジトリでだけ正本を呼び出します。
 3. 独自の設定や手動で統合した hook は、`--check` では未導入と表示されます。テスト用のリモートで、既存の処理が動き、対象のリポジトリで `main` への更新が拒否されることを確認してください。共有する場所なら、ほかのリポジトリの push が変わらないことも確認します。
 
-統合の例です。同じディレクトリで、既存の hook を `pre-push.existing` に退避し、正本を `pre-push.project` としてコピーしてから、次の内容を `pre-push` に置きます。3 つとも実行権限が必要です。既存の hook がなければ、その行を除いてください。
+husky のようにファイル名で処理を選ぶ hook は、改名すると何もせずに成功します。退避せず、その仕組みの設定ファイル（husky なら `.husky/pre-push`）から正本を呼び出してください。
+
+統合の例です。同じディレクトリで、既存の hook を `pre-push.existing` に退避し、正本を `pre-push.project` としてコピーしてから、次の内容を `pre-push` に置きます。3 つとも実行権限が必要です。既存の hook がなければ、その行を除いてください。共有する場所なら、対象のリポジトリの clone ごとに `git config --local hooks.blockMain true` も実行します。
 
 ```bash
 #!/usr/bin/env bash
@@ -110,8 +112,8 @@ cat >"$updates"
 
 hooks=$(dirname -- "$0")
 "$hooks/pre-push.existing" "$@" <"$updates"
-# 対象のリポジトリで git rev-parse --path-format=absolute --git-common-dir を実行し、出力されたパスを書く。
-if [[ "$(git rev-parse --git-common-dir)" -ef /path/to/project/.git ]]; then
+# git config --local hooks.blockMain true を実行した clone でだけ、正本を動かす。
+if [[ "$(git config --bool hooks.blockMain)" == true ]]; then
   "$hooks/pre-push.project" "$@" <"$updates"
 fi
 ```
