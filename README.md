@@ -11,6 +11,8 @@ gh repo create my-new-project --template rymetry/repo-template --public --clone
 cd my-new-project
 ```
 
+無料プランで非公開にする場合も、公開で作成してください。ブランチ保護を使えないと、手順 2 が途中で止まります。手順 2 で作られる PR をマージしてから非公開に変え、プロジェクトのコードや情報はそのあとに追加します。非公開にすると[ブランチ保護は使えない](https://docs.github.com/ja/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)ので、`main` への直接 push を防ぐのは clone ごとの hook だけになります。
+
 ### 2. セットアップスクリプトを実行
 
 clone 直後の `main` で実行します。未コミットの変更、未追跡ファイル、または `origin/main` とのずれがある場合は、設定を変更する前に停止します。
