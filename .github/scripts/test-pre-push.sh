@@ -288,6 +288,10 @@ for variables in 'GIT_DIR=../.git GIT_WORK_TREE=..' 'GIT_DIR=../../.git GIT_WORK
   [[ -x ../.git/hooks/pre-push && ! -e ../../.git/hooks/pre-push ]] || fail "installed according to $variables"
   rm ../.git/hooks/pre-push
 done
+# 利用者の CDPATH があっても、cd が外側のリポジトリに移動しないこと。
+cd ..
+CDPATH=.. bash "$installer"
+[[ -x .git/hooks/pre-push && ! -e ../.git/hooks/pre-push ]] || fail 'installed according to CDPATH'
 
 # CRLF に変換した clone を更新すると、内容が同じ正本は CRLF のまま残る。動かない hook を導入しないこと。
 git clone -q -c core.autocrlf=true "$tmp/clone" "$tmp/crlf"

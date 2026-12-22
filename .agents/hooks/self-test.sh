@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# hook の判定を確かめる自己検査。失敗があれば終了コード 1 を返す。
-set -uo pipefail
+# hook の判定を確かめる自己検査。失敗があれば 0 以外の終了コードを返す。
+# -e がないと、準備に失敗したまま進み、一時領域を含む外側のリポジトリを操作したり、
+# 確かめていない検査を成功にしたりすることがある。
+set -euo pipefail
 
 # 利用者の CDPATH や除外設定で、検査の結果を変えない。
 unset CDPATH
@@ -21,12 +23,11 @@ expect() {
   fi
 }
 
-sandbox="$(mktemp -d)" || exit 1
+sandbox="$(mktemp -d)"
 trap 'rm -rf "$sandbox"' EXIT
 export XDG_CONFIG_HOME="$sandbox/config"
 repository="$sandbox/domain"
-# 失敗したまま進むと、一時領域を含む外側のリポジトリを操作することがある。
-git init -q "$repository" || exit 1
+git init -q "$repository"
 
 repository_root="$(cd "$hooks_dir/../.." && pwd)"
 git_root='$(git rev-parse --show-toplevel)'
@@ -37,12 +38,13 @@ for config in .claude/settings.json .codex/hooks.json; do
   expect "$config Stop stop-verify.sh" yes "$(
     jq -se --arg command "$command" '
       length == 1 and (
-        [.[0].hooks.Stop[] | {matcher: (.matcher // "")} + .hooks[] | select(.type == "command" and .command == $command)] |
+        [.[0].hooks.Stop[] | (.matcher // "") as $matcher | .hooks[] |
+          select(.type == "command" and .command == $command) | {matcher: $matcher, timeout}] |
         any(.matcher == "") and all(.timeout | type == "number"))
     ' "$repository_root/$config" >/dev/null && echo yes || echo no
   )"
 
-  referenced_scripts="$(grep -o '\.[A-Za-z]*/hooks/[A-Za-z0-9_-]*\.sh' "$repository_root/$config" | sort -u)"
+  referenced_scripts="$(grep -o '\.[A-Za-z]*/hooks/[A-Za-z0-9_-]*\.sh' "$repository_root/$config" | sort -u || true)"
   expect "$config refers to a hook script" yes "$([ -n "$referenced_scripts" ] && echo yes || echo no)"
   for script in $referenced_scripts; do
     expect "$config: $script exists" yes "$([ -f "$repository_root/$script" ] && echo yes || echo no)"
@@ -57,9 +59,9 @@ expect "$source_file exists" yes "$([ -f "$repository_root/$source_file" ] && ec
 expect "$link target" "../../.agents/skills/$skill" "$(readlink "$repository_root/$link")"
 
 run_stop() {
-  local output
-  output="$(cd "${2:-$repository}" && bash "$hooks_dir/stop-verify.sh" <<< "$1" 2>"$sandbox/stop.err")"
-  echo "$?|$output|$(<"$sandbox/stop.err")"
+  local output status=0
+  output="$(cd "${2:-$repository}" && bash "$hooks_dir/stop-verify.sh" <<< "$1" 2>"$sandbox/stop.err")" || status=$?
+  echo "$status|$output|$(<"$sandbox/stop.err")"
 }
 
 first_stop='{"hook_event_name":"Stop","stop_hook_active":false}'
@@ -108,7 +110,7 @@ expect 'stop-verify reports a failed check on retry' "0|{\"systemMessage\":\"$ch
 # 一時リポジトリの作成に失敗したら、一時領域を含む外側のリポジトリに触れずに終了すること。
 if [ -z "${SELF_TEST_INNER-}" ]; then
   outer="$sandbox/outer"
-  git init -q "$outer" || exit 1
+  git init -q "$outer"
   mkdir "$outer/tmp" "$sandbox/failing-init" "$sandbox/failing-mktemp"
   cat > "$sandbox/failing-init/git" <<'EOF'
 #!/bin/sh
@@ -128,10 +130,13 @@ EOF
   printf '%s\n' '#!/bin/sh' 'echo "git $*"' 'exit 1' > "$sandbox/failing-mktemp/git"
   chmod +x "$sandbox/failing-init/"* "$sandbox/failing-mktemp/"*
   export SELF_TEST_INNER=1 OUTER="$outer" REAL_GIT="$(command -v git)" REAL_MKTEMP="$(command -v mktemp)"
-  inner="$(PATH="$sandbox/failing-init:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)"
-  expect 'self-test stops if it cannot create a repository' '1||' "$?|$inner|$(git -C "$outer" ls-files)"
-  inner="$(PATH="$sandbox/failing-mktemp:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)"
-  expect 'self-test stops if it cannot create a temporary directory' '1|' "$?|$inner"
+  status=0
+  inner="$(PATH="$sandbox/failing-init:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)" || status=$?
+  tracked="$(git -C "$outer" ls-files)"
+  expect 'self-test stops if it cannot create a repository' '128||' "$status|$inner|$tracked"
+  status=0
+  inner="$(PATH="$sandbox/failing-mktemp:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)" || status=$?
+  expect 'self-test stops if it cannot create a temporary directory' '1|' "$status|$inner"
 fi
 
 [ "$failures" -eq 0 ]
