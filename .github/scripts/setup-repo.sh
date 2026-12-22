@@ -15,7 +15,9 @@ fi
 root=$(git rev-parse --show-toplevel && printf x)
 root=${root%$'\nx'}
 script_dir=$(dirname -- "$0" && printf x)
-if [[ ! "${script_dir%$'\nx'}" -ef "$root/.github/scripts" ]]; then
+script_dir=${script_dir%$'\nx'}
+# リンクで共有したディレクトリは、別のリポジトリにあっても同じ場所と判定されるため、2 階層上も照合する。
+if [[ ! "$script_dir" -ef "$root/.github/scripts" || ! "$script_dir/../.." -ef "$root" ]]; then
   echo "このスクリプトは、対象のリポジトリの .github/scripts/ にありません。設定するリポジトリのルートで、bash .github/scripts/setup-repo.sh を実行してください。" >&2
   exit 1
 fi
