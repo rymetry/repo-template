@@ -107,6 +107,45 @@ expect 'stop-verify reports an unreadable index' "2||$check_failed" \
 expect 'stop-verify reports a failed check on retry' "0|{\"systemMessage\":\"$check_failed\"}|" \
   "$(GIT_INDEX_FILE="$sandbox/bad-index" run_stop "$next_stop")"
 
+# Claude Code のデスクトップアプリは、ワークツリーのセッションでも hook を元のリポジトリで起動する。
+worktree="$sandbox/work tree"
+printf 'resolved\n' > "$repository/file.txt"
+git -C "$repository" -c user.name=Tester -c user.email=test@example.org commit -qm initial
+git -C "$repository" worktree add -q --detach "$worktree"
+mkdir "$worktree/sub"
+stop_in() {
+  jq -cn --arg cwd "$1" --argjson active "$2" '{hook_event_name: "Stop", cwd: $cwd, stop_hook_active: $active}'
+}
+stop_in_worktree="$(stop_in "$worktree" false)"
+printf '<<<<<<< HEAD\n' > "$repository/file.txt"
+expect 'stop-verify ignores markers outside the worktree of the session' '0||' "$(run_stop "$stop_in_worktree")"
+missing_folder='コンフリクトマーカーの検査に失敗しました。セッションの作業フォルダーを開けません。'
+stop_in_missing="$(stop_in "$sandbox/missing" false)"
+expect 'stop-verify reports a missing session folder' "2||$missing_folder" "$(run_stop "$stop_in_missing")"
+stop_again_in_missing="$(stop_in "$sandbox/missing" true)"
+expect 'stop-verify reports a missing session folder on retry' "0|{\"systemMessage\":\"$missing_folder\"}|" \
+  "$(run_stop "$stop_again_in_missing")"
+printf 'resolved\n' > "$repository/file.txt"
+printf '<<<<<<< HEAD\n' > "$worktree/file.txt"
+expect 'stop-verify blocks markers in the worktree of the session' "2||$unresolved" "$(run_stop "$stop_in_worktree")"
+stop_in_subfolder="$(stop_in "$worktree/sub" false)"
+expect 'stop-verify blocks markers if the session is in a subfolder' "2||$unresolved" "$(run_stop "$stop_in_subfolder")"
+
+crlf_jq_dir="$sandbox/crlf-jq"
+mkdir "$crlf_jq_dir"
+cat > "$crlf_jq_dir/jq" <<'EOF'
+#!/bin/sh
+# Windows の jq.exe と同じく、改行を CRLF で出力する。
+"$REAL_JQ" "$@" | awk '{ printf "%s\r\n", $0 }'
+EOF
+chmod +x "$crlf_jq_dir/jq"
+expect 'stop-verify reads the session folder if jq writes CRLF' "2||$unresolved" \
+  "$(REAL_JQ="$(command -v jq)" PATH="$crlf_jq_dir:$PATH" run_stop "$stop_in_worktree")"
+
+expect 'stop-verify warns if jq cannot read the session folder' \
+  '0|{"systemMessage":"jq で Stop の入力を確認できませんでした。"}|' \
+  "$(PATH="$broken_jq_dir:$PATH" run_stop "$stop_in_worktree")"
+
 # 一時リポジトリの作成に失敗したら、一時領域を含む外側のリポジトリに触れずに終了すること。
 if [ -z "${SELF_TEST_INNER-}" ]; then
   outer="$sandbox/outer"
