@@ -254,6 +254,9 @@ cp "../$source_hook" "$source_hook"
 cp "../$installer" "$installer"
 inactive '.github/scripts/ にありません'
 [[ ! -e ../.git/hooks/pre-push ]] || fail 'installed in the enclosing repository'
+ln -f "../$installer" "$installer"
+inactive '.github/scripts/ にありません'
+[[ ! -e ../.git/hooks/pre-push ]] || fail 'installed by a hard link in the enclosing repository'
 mkdir -p ../tmp/scripts
 cp "../$installer" ../tmp/scripts/
 cd ..

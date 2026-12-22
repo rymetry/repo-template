@@ -23,7 +23,8 @@ esac
 root=$(git rev-parse --show-toplevel && printf x) || unavailable 'リポジトリのルートを確認できません。'
 root=${root%$'\nx'}
 # Git 管理外の写しから実行すると、写しを含む外側のリポジトリのルートが返る。
-[[ "$0" -ef "$root/.github/scripts/install-pre-push.sh" ]] ||
+# ハードリンクの写しはファイルどうしの比較では区別できないため、置かれたディレクトリを比べる。
+[[ "$(dirname "$0")" -ef "$root/.github/scripts" ]] ||
   unavailable 'このスクリプトは、対象のリポジトリの .github/scripts/ にありません。' \
     '対象のリポジトリのルートで、bash .github/scripts/install-pre-push.sh を実行してください。'
 cd "$root" || unavailable 'リポジトリのルートに移動できません。'
