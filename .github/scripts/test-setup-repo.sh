@@ -4,7 +4,7 @@ set -euo pipefail
 # 利用者の CDPATH や除外設定で、検査の結果を変えない。
 unset CDPATH
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-script="$root/.github/scripts/setup-repo.sh"
+script=.github/scripts/setup-repo.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export XDG_CONFIG_HOME="$tmp/config"
@@ -68,6 +68,16 @@ echo "$*" >>"$events"
 STUB
 chmod +x "$tmp/gh" "$tmp/bin/git"
 
+# ブランチ、変更、hook の一覧。対象にしてはいけない別のリポジトリがあれば、それも含める。
+state() {
+  local repository
+  for repository in . "$tmp/$scenario-other"; do
+    [[ -d "$repository" ]] || continue
+    git -C "$repository" status --porcelain --branch
+    ls "$repository/.git/hooks"
+  done
+}
+
 failures=0
 check() {
   if ! "$@"; then
@@ -78,6 +88,7 @@ check() {
 
 for scenario in staged staged_again unstaged untracked ahead other_branch local_branch remote_branch \
   push_other push_multiple gh_other gh_host invalid_url concurrent checkout before_commit commit \
+  git_dir git_work_tree git_common_dir other_directory copy \
   success newline ssh unchanged repository alerts actions protection scanning all; do
   cd "$tmp"
   directory=$scenario
@@ -97,7 +108,7 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
   esac
   mkdir -p .agents/hooks .github/scripts
   cp "$root/.agents/hooks/pre-push" .agents/hooks/
-  cp "$root/.github/scripts/install-pre-push.sh" .github/scripts/
+  cp "$root/.github/scripts/install-pre-push.sh" "$root/$script" .github/scripts/
   git add LICENSE SECURITY.md other .agents .github
   git commit -qm initial
   export remote="$tmp/$scenario-remotes" fixture_url=https://github.com/owner/project
@@ -106,10 +117,18 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
   git fetch -q origin
   git branch -q -u origin/main
   git remote set-url origin https://github.com/owner/project.git
-  if [[ "$scenario" != ssh ]]; then
-    printf '%s\n' '#!/bin/sh' 'echo push >>"$events"' >.git/hooks/pre-push
-    chmod +x .git/hooks/pre-push
-  fi
+  run=(bash "$script")
+  start=.
+  other="$tmp/$scenario-other"
+  case "$scenario" in
+    ssh) ;;
+    git_dir|git_work_tree|git_common_dir|other_directory|copy)
+      # 誤って対象にすると、設定を最後まで進められる状態にする。
+      cp -R . "$other" ;;
+    *)
+      printf '%s\n' '#!/bin/sh' 'echo push >>"$events"' >.git/hooks/pre-push
+      chmod +x .git/hooks/pre-push ;;
+  esac
 
   export fail=none
   case "$scenario" in
@@ -139,13 +158,23 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
     commit)
       printf '%s\n' '#!/bin/sh' 'echo changed >>LICENSE' 'git add LICENSE' >.git/hooks/pre-commit
       chmod +x .git/hooks/pre-commit ;;
+    git_dir) run=(env GIT_DIR="$other/.git" "${run[@]}") ;;
+    git_work_tree) run=(env GIT_WORK_TREE="$other" "${run[@]}") ;;
+    git_common_dir) run=(env GIT_COMMON_DIR="$other/.git" "${run[@]}") ;;
+    other_directory) run=(bash "$PWD/$script") start="$other" ;;
+    copy)
+      # Git 管理外の写しから実行すると、写しを含む外側のリポジトリが見つかる。
+      mkdir copy
+      cp -R .agents .github copy/
+      echo copy/ >>.git/info/exclude
+      start=copy ;;
     before_commit|concurrent|repository|alerts|actions|protection|scanning|all) fail="$scenario" ;;
   esac
-  before=$(git status --porcelain --branch)
+  before=$(state)
   head=$(git rev-parse HEAD)
   : >"$events"
   status=0
-  PATH="$tmp/bin:$PATH" bash "$script" >"$tmp/log" 2>&1 || status=$?
+  (cd "$start" && PATH="$tmp/bin:$PATH" "${run[@]}") >"$tmp/log" 2>&1 || status=$?
 
   case "$scenario" in
     success|newline|scanning|ssh|before_commit)
@@ -190,7 +219,7 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
       ;;
     *)
       check test "$(git rev-parse HEAD)" = "$head"
-      check test "$(git status --porcelain --branch)" = "$before"
+      check test "$(state)" = "$before"
       check test "$(grep -Ec '^(push|pr create )' "$events")" = 0
       case "$scenario" in
         unchanged)
@@ -215,6 +244,9 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
             push_other|push_multiple|gh_other|gh_host|invalid_url)
               check grep -q 'origin' "$tmp/log"
               check test "$(grep -c private-marker "$tmp/log")" = 0 ;;
+            git_dir|git_work_tree|git_common_dir)
+              check grep -Fq 'unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR' "$tmp/log" ;;
+            other_directory|copy) check grep -Fq '.github/scripts/ にありません' "$tmp/log" ;;
             local_branch|remote_branch) check grep -q 'chore/setup-repo' "$tmp/log" ;;
             ahead|other_branch) check grep -q 'main' "$tmp/log" ;;
             *) check grep -q '未コミット' "$tmp/log" ;;
