@@ -106,24 +106,29 @@ expect 'stop-verify reports a failed check on retry' "0|{\"systemMessage\":\"$ch
 if [ -z "${SELF_TEST_INNER-}" ]; then
   outer="$sandbox/outer"
   git init -q "$outer" || exit 1
-  mkdir "$outer/tmp" "$sandbox/failing-init"
-  cat > "$sandbox/failing-init/git" <<EOF
+  mkdir "$outer/tmp" "$sandbox/failing-init" "$sandbox/failing-mktemp"
+  cat > "$sandbox/failing-init/git" <<'EOF'
 #!/bin/sh
 # Git と同じく、ディレクトリを作ってから失敗する。
-if [ "\$1" = init ]; then
+if [ "$1" = init ]; then
   for directory; do :; done
-  mkdir -p "\$directory"
+  mkdir -p "$directory"
   exit 128
 fi
-exec "$(command -v git)" "\$@"
+exec "$REAL_GIT" "$@"
 EOF
-  cat > "$sandbox/failing-init/mktemp" <<EOF
+  cat > "$sandbox/failing-init/mktemp" <<'EOF'
 #!/bin/sh
-exec "$(command -v mktemp)" -d "$outer/tmp/XXXXXX"
+exec "$REAL_MKTEMP" -d "$OUTER/tmp/XXXXXX"
 EOF
-  chmod +x "$sandbox/failing-init/"*
-  inner="$(SELF_TEST_INNER=1 PATH="$sandbox/failing-init:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)"
+  printf '%s\n' '#!/bin/sh' 'exit 1' > "$sandbox/failing-mktemp/mktemp"
+  printf '%s\n' '#!/bin/sh' 'echo "git $*"' 'exit 1' > "$sandbox/failing-mktemp/git"
+  chmod +x "$sandbox/failing-init/"* "$sandbox/failing-mktemp/"*
+  export SELF_TEST_INNER=1 OUTER="$outer" REAL_GIT="$(command -v git)" REAL_MKTEMP="$(command -v mktemp)"
+  inner="$(PATH="$sandbox/failing-init:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)"
   expect 'self-test stops if it cannot create a repository' '1||' "$?|$inner|$(git -C "$outer" ls-files)"
+  inner="$(PATH="$sandbox/failing-mktemp:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)"
+  expect 'self-test stops if it cannot create a temporary directory' '1|' "$?|$inner"
 fi
 
 [ "$failures" -eq 0 ]

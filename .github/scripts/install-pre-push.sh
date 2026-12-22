@@ -23,7 +23,7 @@ esac
 root=$(git rev-parse --show-toplevel && printf x) || unavailable 'リポジトリのルートを確認できません。'
 root=${root%$'\nx'}
 # Git 管理外の写しから実行すると、写しを含む外側のリポジトリのルートが返る。
-[[ "$root" -ef "$(dirname "$0")/../.." ]] ||
+[[ "$0" -ef "$root/.github/scripts/install-pre-push.sh" ]] ||
   unavailable 'このスクリプトは、対象のリポジトリの .github/scripts/ にありません。' \
     '対象のリポジトリのルートで、bash .github/scripts/install-pre-push.sh を実行してください。'
 cd "$root" || unavailable 'リポジトリのルートに移動できません。'
@@ -40,13 +40,16 @@ common=${common%$'\nx'}
 hooks=$common/hooks
 target=$hooks/pre-push
 [[ -f "$source_hook" && ! -L "$source_hook" ]] || unavailable "正本 $source_hook が通常ファイルではありません。"
-[[ ! -L "$hooks" && ! -L "$target" ]] || unavailable 'hooks または pre-push がシンボリックリンクです。リンク先を確認し、README の手順で手動で統合してください。'
+reject_links() {
+  [[ ! -L "$hooks" && ! -L "$target" ]] || unavailable 'hooks または pre-push がシンボリックリンクです。リンク先を確認し、README の手順で手動で統合してください。'
+}
+reject_links
 
 if [[ ! -e "$target" ]]; then
   [[ $# == 0 ]] || unavailable "$target がありません。"
   (
-    # 移動後に確認し、途中で hooks がリンクに替わってもリンク先に書き込まない。
-    cd "$common" && mkdir -p hooks && cd ./hooks && [[ .. -ef "$OLDPWD" && ! -L ../hooks ]] || exit 1
+    # 現在地が hooks そのものと確認してから書く。以後に hooks が替わっても、書き込み先は確認したディレクトリのまま。
+    cd "$common" && mkdir -p hooks && cd ./hooks && [[ .. -ef "$OLDPWD" && . -ef ../hooks && ! -L ../hooks ]] || exit 1
     tmp=$(mktemp -d ./.install.XXXXXX) || exit 1
     trap 'rm -rf "$tmp"' EXIT
     # 並行して別の hook が作られても上書きしない。
@@ -60,4 +63,6 @@ if [[ ! -f "$target" ]] || ! cmp -s "$source_hook" "$target"; then
 fi
 [[ -x "$target" ]] || unavailable "$target に実行権限がありません。" "内容を確認し、手動で chmod +x \"$target\" を実行してください。"
 [[ "$(git rev-parse --git-path hooks)" -ef "$hooks" ]] || unavailable "Git が $hooks を参照していません。core.hooksPath を確認してください。"
+# 導入中に hooks がリンクに替わったら、有効とみなさない。
+reject_links
 echo "pre-push: 有効 ($target)"
