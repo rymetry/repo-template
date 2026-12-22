@@ -195,6 +195,7 @@ LICENSE                                # MIT License(英語 + 日本語)
 CODE_OF_CONDUCT.md                     # Contributor Covenant(日本語)
 SECURITY.md                            # 脆弱性報告ポリシー
 CONTRIBUTING.md                        # コントリビューションガイド
+.gitattributes                         # スクリプトの改行を LF に固定
 .gitignore                             # 基本的な除外ルール
 ```
 

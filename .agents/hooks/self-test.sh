@@ -2,6 +2,8 @@
 # hook の判定を確かめる自己検査。失敗があれば終了コード 1 を返す。
 set -uo pipefail
 
+# 利用者の CDPATH や除外設定で、検査の結果を変えない。
+unset CDPATH
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"
 failures=0
 
@@ -21,6 +23,7 @@ expect() {
 
 sandbox="$(mktemp -d)" || exit 1
 trap 'rm -rf "$sandbox"' EXIT
+export XDG_CONFIG_HOME="$sandbox/config"
 repository="$sandbox/domain"
 # 失敗したまま進むと、一時領域を含む外側のリポジトリを操作することがある。
 git init -q "$repository" || exit 1
@@ -35,7 +38,7 @@ for config in .claude/settings.json .codex/hooks.json; do
     jq -se --arg command "$command" '
       length == 1 and any(.[0].hooks.Stop[];
         (.matcher // "") == "" and
-        any(.hooks[]; .type == "command" and .command == $command))
+        any(.hooks[]; .type == "command" and .command == $command and (.timeout | type == "number")))
     ' "$repository_root/$config" >/dev/null && echo yes || echo no
   )"
 

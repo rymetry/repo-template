@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# 利用者の CDPATH や除外設定で、検査の結果を変えない。
+unset CDPATH
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+export XDG_CONFIG_HOME="$tmp/config"
 # 呼び出し元の Git の環境変数を引き継ぐと、外部のリポジトリを変更することがある。
 unset ${!GIT_@}
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
@@ -163,6 +166,7 @@ for scenario in existing custom; do
     reason=core.hooksPath
     inactive "$reason"
     GIT_CONFIG=/dev/null inactive "$reason"
+    grep -q '共有する場所には直接置かない' "$tmp/log" || fail 'shared hooks directory instructions'
     [[ ! -e "$hook" ]] || fail 'installed in custom hooks directory'
   else
     reason=既存
@@ -170,7 +174,7 @@ for scenario in existing custom; do
   cp "$tmp/recorder" "$hook"
   chmod +x "$hook"
   inactive "$reason"
-  grep -q '手動' "$tmp/log" && grep -q '標準入力' "$tmp/log" || fail "manual instructions: $scenario"
+  grep -q '手動' "$tmp/log" && grep -q '同じ引数と標準入力' "$tmp/log" || fail "manual instructions: $scenario"
   inactive "$reason" --check
   cmp "$tmp/recorder" "$hook"
   : >"$record"
@@ -264,6 +268,33 @@ for directory in tmp/scripts $'.github/scripts\n'; do
   installer="$directory/install-pre-push.sh" inactive '.github/scripts/ にありません'
   [[ ! -e .git/hooks/pre-push ]] || fail "installed by a copy in $directory"
 done
+
+ln -s .github/scripts ./-alias
+bash -- -alias/install-pre-push.sh
+[[ -x .git/hooks/pre-push ]] || fail 'not installed through an alias of .github/scripts'
+
+# 呼び出し元の Git の環境変数が何を指していても、スクリプトのあるリポジトリだけを対象にする。
+git clone -q "$tmp/clone" "$tmp/enclosing"
+git clone -q "$tmp/clone" "$tmp/enclosing/inner"
+cd "$tmp/enclosing/inner/.agents"
+for variables in 'GIT_DIR=../.git GIT_WORK_TREE=..' 'GIT_DIR=../../.git GIT_WORK_TREE=..' GIT_COMMON_DIR=../../.git; do
+  export $variables
+  installer="../$installer" inactive 'ありません' --check
+  bash "../$installer"
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+  [[ -x ../.git/hooks/pre-push && ! -e ../../.git/hooks/pre-push ]] || fail "installed according to $variables"
+  rm ../.git/hooks/pre-push
+done
+
+# 改行を CRLF に変換する設定で clone しても、導入した hook が動くこと。
+cp "$root/.gitattributes" "$tmp/clone/"
+git -C "$tmp/clone" add .gitattributes
+git -C "$tmp/clone" commit -qm 'add attributes'
+git clone -q -c core.autocrlf=true "$tmp/clone" "$tmp/crlf"
+cd "$tmp/crlf"
+git remote set-url origin "$remote"
+bash "$installer"
+reject main --force origin "$base:$main"
 
 # 末尾の改行だけが異なる clone が隣にあっても、対象の clone に導入する。
 git clone -q "$tmp/clone" "$tmp/clone"$'\n'

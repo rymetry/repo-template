@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# 利用者の CDPATH や除外設定で、検査の結果を変えない。
+unset CDPATH
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 script="$root/.github/scripts/setup-repo.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+export XDG_CONFIG_HOME="$tmp/config"
 # 呼び出し元の Git の環境変数を引き継ぐと、外部のリポジトリを変更することがある。
 unset ${!GIT_@}
 export PATH="$tmp:$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1

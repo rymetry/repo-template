@@ -3,10 +3,13 @@ set -euo pipefail
 
 # git config だけが参照する変数。残すと Git が実際に使う core.hooksPath を見落とす。
 unset GIT_CONFIG
+# スクリプトを置いたリポジトリだけを対象にする。残すと別のリポジトリや、相対パスなら cd 後の別の場所を指す。
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 # 相対パスへの cd が別の場所に移動するのを防ぐ。
 unset CDPATH
 
 source_hook=.agents/hooks/pre-push
+integrate='退避した hook と正本の両方に、同じ引数と標準入力の全行を渡すよう手動で統合してください。'
 
 unavailable() {
   echo "pre-push: 未導入。$1" >&2
@@ -24,14 +27,14 @@ root=$(git rev-parse --show-toplevel && printf x) || unavailable 'リポジト�
 root=${root%$'\nx'}
 # Git 管理外の写しから実行すると、写しを含む外側のリポジトリのルートが返る。
 # ハードリンクの写しはファイルどうしの比較では区別できないため、置かれたディレクトリを比べる。
-script_dir=$(dirname "$0" && printf x)
+script_dir=$(dirname -- "$0" && printf x)
 [[ "${script_dir%$'\nx'}" -ef "$root/.github/scripts" ]] ||
   unavailable 'このスクリプトは、対象のリポジトリの .github/scripts/ にありません。' \
     '対象のリポジトリのルートで、bash .github/scripts/install-pre-push.sh を実行してください。'
 cd "$root" || unavailable 'リポジトリのルートに移動できません。'
 if git config --get core.hooksPath >/dev/null; then
   unavailable 'core.hooksPath が設定されています。' \
-    '既存の設定を保ち、指定先に .agents/hooks/pre-push を手動で導入してください。既存の hook があれば両方に同じ標準入力を渡してください。'
+    "既存の設定を保ち、指定先に $source_hook を手動で導入してください。複数のリポジトリで共有する場所には直接置かないでください。既存の hook があれば退避し、$integrate"
 elif [[ $? != 1 ]]; then
   unavailable 'core.hooksPath の設定を確認できません。'
 fi
@@ -61,7 +64,7 @@ fi
 
 if [[ ! -f "$target" ]] || ! cmp -s "$source_hook" "$target"; then
   unavailable "既存の $target が正本と異なります。" \
-    '以前の正本のコピーなら、差分を確認して退避し、再実行してください。別の hook なら退避し、退避した hook と .agents/hooks/pre-push に同じ標準入力を渡すよう手動で統合してください。'
+    "以前の正本のコピーなら、差分を確認して退避し、再実行してください。別の hook なら退避し、$integrate"
 fi
 [[ -x "$target" ]] || unavailable "$target に実行権限がありません。" "内容を確認し、手動で chmod +x \"$target\" を実行してください。"
 [[ "$(git rev-parse --git-path hooks)" -ef "$hooks" ]] || unavailable "Git が $hooks を参照していません。core.hooksPath を確認してください。"
