@@ -166,7 +166,9 @@ for scenario in existing custom; do
     reason=core.hooksPath
     inactive "$reason"
     GIT_CONFIG=/dev/null inactive "$reason"
-    grep -q '共有する場所には直接置かない' "$tmp/log" || fail 'shared hooks directory instructions'
+    grep -q '^このリポジトリ専用の場所なら、.*コピー' "$tmp/log" || fail 'dedicated hooks directory instructions'
+    grep -q '^複数のリポジトリで共有する場所なら、.*直接置かない.*対象のリポジトリでだけ' "$tmp/log" ||
+      fail 'shared hooks directory instructions'
     [[ ! -e "$hook" ]] || fail 'installed in custom hooks directory'
   else
     reason=既存
