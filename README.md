@@ -23,6 +23,8 @@ bash .github/scripts/setup-repo.sh
 
 この clone に [main への直接 push を防ぐ hook](#main-への直接-push-を防ぐ) を導入します。既存の hook や設定と競合した場合は、未導入の理由を表示して GitHub の設定を続けます。
 
+設定するのは、スクリプトを置いたリポジトリだけです。`GIT_DIR`、`GIT_WORK_TREE`、`GIT_COMMON_DIR` が設定されたシェルや、別のリポジトリのフォルダーから実行すると、何も変更せずに停止します。
+
 置換する箇所があれば、スクリプトが `chore/setup-repo` ブランチに `LICENSE` と `SECURITY.md` の変更だけをコミットして push し、`main` への PR を作ります。PR の差分と CI を確認してマージし、次のコマンドで手元の `main` を更新してください。
 
 ```bash

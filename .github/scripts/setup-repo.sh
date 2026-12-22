@@ -5,9 +5,20 @@ command -v gh >/dev/null 2>&1 || { echo "❌ gh CLI が必要です: https://cli
 gh auth status >/dev/null 2>&1 || { echo "❌ gh auth login を先に実行してください"; exit 1; }
 command -v git >/dev/null 2>&1 || { echo "❌ git が必要です"; exit 1; }
 
+# 対象を誤ると別のリポジトリの GitHub 設定を変えるため、スクリプトを置いたリポジトリ以外では停止する。
+if [[ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}${GIT_COMMON_DIR+x}" ]]; then
+  echo "Git の環境変数が、別のリポジトリを指していることがあります。unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR を実行してから、再実行してください。" >&2
+  exit 1
+fi
 # $(...) は末尾の改行を除くため、改行で終わる名前を x で保つ。
 root=$(git rev-parse --show-toplevel && printf x)
-cd "${root%$'\nx'}"
+root=${root%$'\nx'}
+script_dir=$(dirname -- "$0" && printf x)
+if [[ ! "${script_dir%$'\nx'}" -ef "$root/.github/scripts" ]]; then
+  echo "このスクリプトは、対象のリポジトリの .github/scripts/ にありません。設定するリポジトリのルートで、bash .github/scripts/setup-repo.sh を実行してください。" >&2
+  exit 1
+fi
+cd "$root"
 repo_url=$(gh repo view --json url -q .url)
 if [[ ! "$repo_url" =~ ^https://([[:alnum:].-]+(:[0-9]+)?)/([[:alnum:]_.-]+/[[:alnum:]_.-]+)$ ]]; then
   echo "gh の対象リポジトリの URL を確認できません。" >&2
