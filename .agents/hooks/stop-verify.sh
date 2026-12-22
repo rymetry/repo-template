@@ -23,6 +23,8 @@ if [ -n "$folder" ]; then
   cd "$folder" 2>/dev/null ||
     message='コンフリクトマーカーの検査に失敗しました。セッションの作業フォルダーを開けません。'
 fi
+# 残ると :(top) を文字どおりのパスとして扱い、何も検査しない。
+unset GIT_LITERAL_PATHSPECS
 for source in --no-cached --cached; do
   [ -z "$message" ] || break
   git --no-pager grep "$source" -q -E "$marker" -- ':(top)' ':(top,exclude)node_modules' 2>/dev/null
