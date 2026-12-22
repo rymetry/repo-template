@@ -30,11 +30,13 @@ repository="$sandbox/domain"
 git init -q "$repository"
 
 repository_root="$(cd "$hooks_dir/../.." && pwd)"
-git_root='$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY git rev-parse --show-cdup)'
+# $(...) は末尾の改行を除くため、改行で終わる名前を x で保つ。
+codex_command='/usr/bin/env bash -c '\''root=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY git rev-parse --show-toplevel && echo x); exec bash "${root%?x}/.agents/hooks/stop-verify.sh"'\'''
 for config in .claude/settings.json .codex/hooks.json; do
-  root="$git_root"
-  if [ "$config" = .claude/settings.json ]; then root='$CLAUDE_PROJECT_DIR/'; fi
-  command="/usr/bin/env bash \"${root}.agents/hooks/stop-verify.sh\""
+  command="$codex_command"
+  if [ "$config" = .claude/settings.json ]; then
+    command='/usr/bin/env bash "$CLAUDE_PROJECT_DIR/.agents/hooks/stop-verify.sh"'
+  fi
   expect "$config Stop stop-verify.sh" yes "$(
     jq -se --arg command "$command" '
       length == 1 and (
@@ -86,6 +88,8 @@ chmod +x "$broken_jq_dir/jq"
 expect 'stop-verify warns if jq cannot read the retry flag' \
   "0|{\"systemMessage\":\"$unresolved jq で Stop の入力を確認できませんでした。\"}|" \
   "$(PATH="$broken_jq_dir:$PATH" run_stop "$next_stop")"
+
+expect 'stop-verify ignores GIT_LITERAL_PATHSPECS' "2||$unresolved" "$(GIT_LITERAL_PATHSPECS=1 run_stop "$first_stop")"
 
 printf 'resolved\n' > "$repository/file.txt"
 expect 'stop-verify blocks staged markers' "2||$unresolved" "$(run_stop "$first_stop")"
@@ -152,11 +156,12 @@ for checkout in "$worktree" "$other"; do
   mkdir -p "$checkout/.agents/hooks"
   printf 'echo "started in %s"\n' "${checkout##*/}" > "$checkout/.agents/hooks/stop-verify.sh"
 done
-codex_command="/usr/bin/env bash \"${git_root}.agents/hooks/stop-verify.sh\""
-for variable in "GIT_DIR=$other/.git" "GIT_WORK_TREE=$other" "GIT_COMMON_DIR=$sandbox/missing" \
-  GIT_OBJECT_DIRECTORY=.git/objects; do
-  expect "Codex ignores ${variable%%=*} to find the hook" 'started in work tree' \
-    "$(export "$variable"; cd "$worktree/sub" && bash -c "$codex_command" 2>&1)"
+for directory in "$worktree" "$worktree/sub"; do
+  for variable in "GIT_DIR=$other/.git" "GIT_WORK_TREE=$other" "GIT_COMMON_DIR=$sandbox/missing" \
+    GIT_OBJECT_DIRECTORY=.git/objects; do
+    expect "Codex ignores ${variable%%=*} to find the hook from ${directory##*/}" 'started in work tree' \
+      "$(export "$variable"; cd "$directory" && bash -c "$codex_command" 2>&1)"
+  done
 done
 
 # CR を除いた名前の別のフォルダーと取り違えないこと。Windows では CR を含む名前を作れないので、作らずに確かめる。
