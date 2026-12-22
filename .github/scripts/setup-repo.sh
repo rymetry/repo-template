@@ -6,8 +6,9 @@ gh auth status >/dev/null 2>&1 || { echo "❌ gh auth login を先に実行し�
 command -v git >/dev/null 2>&1 || { echo "❌ git が必要です"; exit 1; }
 
 # 対象を誤ると別のリポジトリの GitHub 設定を変えるため、スクリプトを置いたリポジトリ以外では停止する。
-if [[ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}${GIT_COMMON_DIR+x}" ]]; then
-  echo "Git の環境変数が、別のリポジトリを指していることがあります。unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR を実行してから、再実行してください。" >&2
+# ステージとオブジェクトの保存先が残っていても、別のリポジトリやこのリポジトリが壊れる。
+if [[ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}${GIT_COMMON_DIR+x}${GIT_INDEX_FILE+x}${GIT_OBJECT_DIRECTORY+x}${GIT_ALTERNATE_OBJECT_DIRECTORIES+x}" ]]; then
+  echo "Git の環境変数が、別のリポジトリを指していることがあります。unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES を実行してから、再実行してください。" >&2
   exit 1
 fi
 # $(...) は末尾の改行を除くため、改行で終わる名前を x で保つ。
