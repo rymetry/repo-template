@@ -173,10 +173,11 @@ for scenario in existing custom; do
   fi
   cp "$tmp/recorder" "$hook"
   chmod +x "$hook"
-  inactive "$reason"
-  grep -q '手動' "$tmp/log" && grep -q '同じ引数と標準入力' "$tmp/log" || fail "manual instructions: $scenario"
-  inactive "$reason" --check
-  cmp "$tmp/recorder" "$hook"
+  for option in '' --check; do
+    inactive "$reason" ${option:+"$option"}
+    grep -q '手動' "$tmp/log" && grep -q '同じ引数と標準入力' "$tmp/log" || fail "manual instructions: $scenario"
+    cmp "$tmp/recorder" "$hook"
+  done
   : >"$record"
   allow "refs/heads/$scenario" "$release" origin "HEAD:refs/heads/$scenario"
   grep -q " refs/heads/$scenario " "$record" || fail "existing hook did not read stdin: $scenario"
@@ -303,7 +304,7 @@ inactive CRLF
 git config core.hooksPath custom-hooks
 mkdir custom-hooks
 install -m 755 "$tmp/recorder" custom-hooks/pre-push
-for option in --check ''; do
+for option in '' --check; do
   inactive CRLF ${option:+"$option"}
   grep -Fq '新しく clone' "$tmp/log" && grep -Fq '独自の pre-push' "$tmp/log" &&
     grep -Fq 'core.hooksPath' "$tmp/log" || fail 'missing hook migration instructions'

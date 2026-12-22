@@ -35,6 +35,17 @@ script_dir=$(dirname -- "$0" && printf x)
   unavailable 'このスクリプトは、対象のリポジトリの .github/scripts/ にありません。' \
     '対象のリポジトリのルートで、bash .github/scripts/install-pre-push.sh を実行してください。'
 cd "$root" || unavailable 'リポジトリのルートに移動できません。'
+[[ -f "$source_hook" && ! -L "$source_hook" ]] || unavailable "正本 $source_hook が通常ファイルではありません。"
+if grep -q $'\r' "$source_hook"; then
+  unavailable "正本 $source_hook の改行が CRLF のため、実行できません。" \
+    '新しく clone してください。未コミットの変更や未 push のブランチを移し終えるまで、元の clone は残してください。
+導入前に、元の clone に独自の pre-push やローカルの core.hooksPath がないか確認してください。どちらも自動では引き継がれません。
+新しい clone にある LF の正本を導入してください。独自の設定や処理があれば、README の「既存の hook と競合したとき」に従って引き継いでください。
+テスト用のリモートで main への更新が拒否され、独自の拒否条件も引き続き機能することを確認してください。'
+elif [[ $? != 1 ]]; then
+  unavailable "正本 $source_hook の改行を確認できません。"
+fi
+
 if git config --get core.hooksPath >/dev/null; then
   unavailable 'core.hooksPath が設定されています。' \
     "既存の設定を保ち、指定先に $source_hook を手動で導入してください。複数のリポジトリで共有する場所には直接置かないでください。既存の hook があれば退避し、$integrate"
@@ -47,11 +58,6 @@ common=$(git rev-parse --git-common-dir && printf x) || unavailable 'Git の hoo
 common=${common%$'\nx'}
 hooks=$common/hooks
 target=$hooks/pre-push
-[[ -f "$source_hook" && ! -L "$source_hook" ]] || unavailable "正本 $source_hook が通常ファイルではありません。"
-if grep -q $'\r' "$source_hook"; then
-  unavailable "正本 $source_hook の改行が CRLF のため、実行できません。" \
-    '更新前の clone では CRLF のまま残ります。新しく clone し直して、そこで導入してください。元の clone は、変更を移し終えるまで残してください。'
-fi
 reject_links() {
   [[ ! -L "$hooks" && ! -L "$target" ]] || unavailable 'hooks または pre-push がシンボリックリンクです。リンク先を確認し、README の手順で手動で統合してください。'
 }
