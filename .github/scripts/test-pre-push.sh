@@ -282,6 +282,7 @@ for variables in 'GIT_DIR=../.git GIT_WORK_TREE=..' 'GIT_DIR=../../.git GIT_WORK
   installer="../$installer" inactive 'ありません' --check
   bash "../$installer" >"$tmp/log" 2>&1
   grep -q '^注意: GIT_DIR' "$tmp/log" && grep -Fq "リポジトリ: $(cd .. && pwd -P)" "$tmp/log" || fail "missing notice: $variables"
+  grep -Fq 'pre-push: 有効' "$tmp/log" || fail "missing active status: $variables"
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
   [[ -x ../.git/hooks/pre-push && ! -e ../../.git/hooks/pre-push ]] || fail "installed according to $variables"
   rm ../.git/hooks/pre-push
@@ -298,6 +299,20 @@ git pull -q --ff-only
 inactive CRLF --check
 inactive CRLF
 [[ ! -e .git/hooks/pre-push ]] || fail 'installed a hook with CRLF'
+
+git config core.hooksPath custom-hooks
+mkdir custom-hooks
+install -m 755 "$tmp/recorder" custom-hooks/pre-push
+for option in --check ''; do
+  inactive CRLF ${option:+"$option"}
+  grep -Fq '新しく clone' "$tmp/log" && grep -Fq '独自の pre-push' "$tmp/log" &&
+    grep -Fq 'core.hooksPath' "$tmp/log" || fail 'missing hook migration instructions'
+  if grep -Fq "$source_hook を手動で導入" "$tmp/log"; then fail 'recommended installing a hook with CRLF'; fi
+  [[ -x custom-hooks/pre-push ]] && cmp "$tmp/recorder" custom-hooks/pre-push || fail 'changed custom hook'
+  [[ ! -e .git/hooks/pre-push ]] || fail 'installed a hook with CRLF'
+  [[ "$(git config core.hooksPath)" == custom-hooks ]] || fail 'changed core.hooksPath'
+done
+
 # 新しく clone し直せば、同じ設定でも導入できること。
 git clone -q -c core.autocrlf=true "$tmp/clone" "$tmp/crlf-new"
 cd "$tmp/crlf-new"
