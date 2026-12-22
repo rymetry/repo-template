@@ -91,32 +91,39 @@ bash .github/scripts/install-pre-push.sh --check
 既存の `pre-push` や `core.hooksPath` は上書きしません。自動で連結すると、先に動く hook が標準入力を読み切り、後続の hook が更新先を確認できないためです。
 
 1. `git config --show-origin --get core.hooksPath` で設定元を確認します。未設定なら `git rev-parse --git-path hooks/pre-push` で配置先を確認します。
-2. 配置先が専用か共有かに合わせて導入します。グローバルやシステムの設定で指定した場所は、ほかのリポジトリも使います。
-   - **このリポジトリ専用**：`pre-push` がなければ、正本を `pre-push` としてコピーし、実行権限を付けます。既存の `pre-push` があれば、下の例から `if` と `fi` の行を除いて統合します。
-   - **複数のリポジトリで共有**：正本を `pre-push` として直接置くと、ほかのリポジトリの push にも制限が及びます。下の例のように、対象のリポジトリでだけ正本を呼び出します。
-3. 独自の設定や手動で統合した hook は、`--check` では未導入と表示されます。テスト用のリモートで、既存の処理が動き、対象のリポジトリで `main` への更新が拒否されることを確認してください。共有する場所なら、ほかのリポジトリの push が変わらないことも確認します。
+2. 配置先をこのリポジトリだけが使い、`pre-push` もなければ、正本を `pre-push` としてコピーし、実行権限を付けます。
+3. 既存の `pre-push` がある場合や、配置先を複数のリポジトリで共有する場合は、次の「統合の例」のように、両方の処理に同じ引数と標準入力の全行を渡します。グローバルやシステムの設定で指定した場所は、ほかのリポジトリも使います。正本を直接置くと、それらの push にも制限が及びます。
+4. 独自の設定や手動で統合した hook は、`--check` では未導入と表示されます。テスト用のリモートで、既存の処理が動き、対象のリポジトリで `main` への更新が拒否されることを確認してください。共有する場所なら、ほかのリポジトリの push が変わらないことも確認します。
 
-husky のようにファイル名で処理を選ぶ hook は、改名すると何もせずに成功します。退避せず、その仕組みの設定ファイル（husky なら `.husky/pre-push`）から正本を呼び出してください。
+#### 統合の例
 
-統合の例です。同じディレクトリで、既存の hook を `pre-push.existing` に退避し、正本を `pre-push.project` としてコピーしてから、次の内容を `pre-push` に置きます。3 つとも実行権限が必要です。既存の hook がなければ、その行を除いてください。共有する場所なら、対象のリポジトリの clone ごとに `git config --local hooks.blockMain true` も実行します。
+husky のようにファイル名で処理を選ぶ hook は、改名すると何もせずに成功します。その場合は下の手順を使わず、その仕組みの設定ファイル（husky なら `.husky/pre-push`）から正本を呼び出してください。
 
-```bash
-#!/usr/bin/env bash
-# どちらかが失敗したら push を止める。
-set -euo pipefail
+1. 配置先の既存の hook を、同じディレクトリで `pre-push.existing` に改名します。
+2. 対象のリポジトリのルートで、正本を `.git` の中にコピーします。正本は、このコピーがあるリポジトリとその worktree でだけ動きます。clone ごとに行い、正本を更新したときもコピーし直してください。
 
-# 先に動く hook が標準入力を読み切るため、保存して両方に渡す。
-updates=$(mktemp)
-trap 'rm -f "$updates"' EXIT
-cat >"$updates"
+   ```bash
+   install -m 755 .agents/hooks/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push.project"
+   ```
 
-hooks=$(dirname -- "$0")
-"$hooks/pre-push.existing" "$@" <"$updates"
-# git config --local hooks.blockMain true を実行した clone でだけ、正本を動かす。
-if [[ "$(git config --bool hooks.blockMain)" == true ]]; then
-  "$hooks/pre-push.project" "$@" <"$updates"
-fi
-```
+3. 配置先に次の内容の `pre-push` を作り、実行権限を付けます。既存の hook がなければ、`pre-push.existing` の行を除いてください。
+
+   ```bash
+   #!/usr/bin/env bash
+   # どちらかが失敗したら push を止める。
+   set -euo pipefail
+
+   # 先に動く hook が標準入力を読み切るため、保存して両方に渡す。
+   updates=$(mktemp)
+   trap 'rm -f "$updates"' EXIT
+   cat >"$updates"
+
+   "$(dirname -- "$0")/pre-push.existing" "$@" <"$updates"
+   project=$(git rev-parse --git-common-dir)/hooks/pre-push.project
+   if [[ -e "$project" ]]; then
+     "$project" "$@" <"$updates"
+   fi
+   ```
 
 ### 保護の範囲と緊急対応
 

@@ -49,8 +49,8 @@ fi
 if git config --get core.hooksPath >/dev/null; then
   unavailable 'core.hooksPath が設定されています。' \
     "既存の設定を保ち、README の「既存の hook と競合したとき」に従って手動で導入してください。
-このリポジトリ専用の場所なら、$source_hook を pre-push としてコピーし、実行権限を付けてください。既存の hook があれば退避し、$integrate
-複数のリポジトリで共有する場所なら、正本を pre-push として直接置かないでください。既存の処理を残し、対象のリポジトリでだけ正本も呼び出すように統合してください。"
+指定先をこのリポジトリだけが使い、pre-push もない場合は、$source_hook を pre-push としてコピーし、実行権限を付けてください。
+既存の pre-push がある場合や、複数のリポジトリで共有する場合は、上書きしたり直接置いたりせず、README の例に沿って、$integrate"
 elif [[ $? != 1 ]]; then
   unavailable 'core.hooksPath の設定を確認できません。'
 fi
