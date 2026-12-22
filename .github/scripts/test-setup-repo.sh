@@ -70,13 +70,13 @@ STUB
 chmod +x "$tmp/gh" "$tmp/bin/git"
 
 # 作業ツリーと .git の中身。対象にしてはいけない別のリポジトリがあれば、それも含める。
-# index と objects は、内容が変わらなくても書き換わることがあるので、status で比べる。
+# index は確認するだけで、対象の objects は停止するまでの計算で書き換わるので、status で比べる。
 state() {
   local repository
   for repository in . "$tmp/$scenario-other"; do
     [[ -d "$repository" ]] || continue
     git -C "$repository" status --porcelain --branch || return
-    find "$repository" -type f ! -path '*/.git/index' ! -path '*/.git/objects/*' -exec cksum {} + |
+    find "$repository" -type f ! -path '*/.git/index' ! -path './.git/objects/*' -exec cksum {} + |
       sort || return
   done
 }
@@ -91,7 +91,7 @@ check() {
 
 for scenario in staged staged_again unstaged untracked ahead other_branch local_branch remote_branch \
   push_other push_multiple gh_other gh_host invalid_url concurrent checkout before_commit commit \
-  GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+  GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_REFERENCE_BACKEND \
   other_directory shared_directory copy copy_scripts \
   success newline ssh unchanged repository alerts actions protection scanning all; do
   cd "$tmp"
@@ -165,6 +165,7 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
     GIT_DIR|GIT_COMMON_DIR) run=(env "$scenario=$other/.git" "${run[@]}") ;;
     GIT_WORK_TREE) run=(env "$scenario=$other" "${run[@]}") ;;
     GIT_INDEX_FILE) run=(env "$scenario=$other/.git/index" "${run[@]}") ;;
+    GIT_REFERENCE_BACKEND) run=(env "$scenario=files://$other/.git" "${run[@]}") ;;
     GIT_*) run=(env "$scenario=$other/.git/objects" "${run[@]}") ;;
     other_directory) run=(bash "$PWD/$script") start="$other" ;;
     shared_directory)
