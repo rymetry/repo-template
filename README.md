@@ -11,7 +11,7 @@ gh repo create my-new-project --template rymetry/repo-template --public --clone
 cd my-new-project
 ```
 
-無料プランで非公開にする場合も、公開で作成してください。ブランチ保護を使えないと、手順 2 が途中で止まります。手順 2 で作られる PR をマージしてから非公開に変え、プロジェクトのコードや情報はそのあとに追加します。非公開にすると[ブランチ保護は使えない](https://docs.github.com/ja/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)ので、`main` への直接 push を防ぐのは clone ごとの hook だけになります。
+無料プランで非公開にする場合も、公開で作成してください。ブランチ保護を使えないと、手順 2 が途中で止まります。手順 2 で作られる PR をマージしてから非公開に変え、プロジェクトのコードや情報はそのあとに追加します。非公開にすると[ブランチ保護は使えない](https://docs.github.com/ja/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)ので、`main` への直接 push を防ぐのは clone ごとの hook だけになります。CI の成功もマージの条件ではなくなり、Dependabot の PR は CI の結果を待たずに自動でマージされることがあります。避ける場合は `.github/workflows/dependabot-auto-merge.yml` を削除してください。
 
 ### 2. セットアップスクリプトを実行
 
