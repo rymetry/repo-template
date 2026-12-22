@@ -99,13 +99,13 @@ bash .github/scripts/install-pre-push.sh --check
 
 husky のようにファイル名で処理を選ぶ hook は、改名すると何もせずに成功します。その場合は下の手順を使わず、その仕組みの設定ファイル（husky なら `.husky/pre-push`）から正本を呼び出してください。
 
-1. 配置先の既存の hook を、同じディレクトリで `pre-push.existing` に改名します。
-2. 対象のリポジトリのルートで、正本を `.git` の中にコピーします。正本は、このコピーがあるリポジトリとその worktree でだけ動きます。clone ごとに行い、正本を更新したときもコピーし直してください。
+1. 対象のリポジトリのルートで、正本を `.git` の直下にコピーします。`.git/hooks` は、リンクでほかのリポジトリと共有していることや、存在しないことがあるため使いません。正本は、このコピーがあるリポジトリとその worktree でだけ動きます。clone ごとに行い、正本を更新したときもコピーし直してください。
 
    ```bash
-   install -m 755 .agents/hooks/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push.project"
+   install -m 755 .agents/hooks/pre-push "$(git rev-parse --git-common-dir)/pre-push.project"
    ```
 
+2. コピーできたら、配置先の既存の hook を、同じディレクトリで `pre-push.existing` に改名します。
 3. 配置先に次の内容の `pre-push` を作り、実行権限を付けます。既存の hook がなければ、`pre-push.existing` の行を除いてください。
 
    ```bash
@@ -119,7 +119,7 @@ husky のようにファイル名で処理を選ぶ hook は、改名すると�
    cat >"$updates"
 
    "$(dirname -- "$0")/pre-push.existing" "$@" <"$updates"
-   project=$(git rev-parse --git-common-dir)/hooks/pre-push.project
+   project=$(git rev-parse --git-common-dir)/pre-push.project
    if [[ -e "$project" ]]; then
      "$project" "$@" <"$updates"
    fi
