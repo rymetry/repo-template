@@ -22,6 +22,7 @@ export PATH=${PATH#*:}
 if [[ "$1" == commit && "$fail" == before_commit ]]; then
   echo changed >>LICENSE
 fi
+if [[ "$1" == push ]]; then echo push >>"$events"; fi
 case "$1" in
   ls-remote|push)
     exec git -c "url.$remote/.insteadOf=https://github.com/owner/" \
@@ -73,8 +74,8 @@ state() {
   local repository
   for repository in . "$tmp/$scenario-other"; do
     [[ -d "$repository" ]] || continue
-    git -C "$repository" status --porcelain --branch
-    ls "$repository/.git/hooks"
+    git -C "$repository" status --porcelain --branch || return
+    ls "$repository/.git/hooks" || return
   done
 }
 
@@ -88,7 +89,8 @@ check() {
 
 for scenario in staged staged_again unstaged untracked ahead other_branch local_branch remote_branch \
   push_other push_multiple gh_other gh_host invalid_url concurrent checkout before_commit commit \
-  git_dir git_work_tree git_common_dir other_directory copy \
+  GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+  other_directory copy \
   success newline ssh unchanged repository alerts actions protection scanning all; do
   cd "$tmp"
   directory=$scenario
@@ -122,11 +124,11 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
   other="$tmp/$scenario-other"
   case "$scenario" in
     ssh) ;;
-    git_dir|git_work_tree|git_common_dir|other_directory|copy)
+    GIT_*|other_directory|copy)
       # 誤って対象にすると、設定を最後まで進められる状態にする。
       cp -R . "$other" ;;
     *)
-      printf '%s\n' '#!/bin/sh' 'echo push >>"$events"' >.git/hooks/pre-push
+      printf '%s\n' '#!/bin/sh' >.git/hooks/pre-push
       chmod +x .git/hooks/pre-push ;;
   esac
 
@@ -158,9 +160,10 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
     commit)
       printf '%s\n' '#!/bin/sh' 'echo changed >>LICENSE' 'git add LICENSE' >.git/hooks/pre-commit
       chmod +x .git/hooks/pre-commit ;;
-    git_dir) run=(env GIT_DIR="$other/.git" "${run[@]}") ;;
-    git_work_tree) run=(env GIT_WORK_TREE="$other" "${run[@]}") ;;
-    git_common_dir) run=(env GIT_COMMON_DIR="$other/.git" "${run[@]}") ;;
+    GIT_DIR|GIT_COMMON_DIR) run=(env "$scenario=$other/.git" "${run[@]}") ;;
+    GIT_WORK_TREE) run=(env "$scenario=$other" "${run[@]}") ;;
+    GIT_INDEX_FILE) run=(env "$scenario=$other/.git/index" "${run[@]}") ;;
+    GIT_*) run=(env "$scenario=$other/.git/objects" "${run[@]}") ;;
     other_directory) run=(bash "$PWD/$script") start="$other" ;;
     copy)
       # Git 管理外の写しから実行すると、写しを含む外側のリポジトリが見つかる。
@@ -185,8 +188,8 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
         check bash .github/scripts/install-pre-push.sh --check
       else
         check grep -q 'pre-push: 未導入' "$tmp/log"
-        check test "$(grep -cx push "$events")" = 1
       fi
+      check test "$(grep -cx push "$events")" = 1
       check test "$(git --git-dir="$remote/project.git" rev-parse main)" = "$head"
       branch=$(git branch --show-current)
       check test "$branch" = chore/setup-repo
@@ -219,7 +222,8 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
       ;;
     *)
       check test "$(git rev-parse HEAD)" = "$head"
-      check test "$(state)" = "$before"
+      after=$(state)
+      check test "$after" = "$before"
       check test "$(grep -Ec '^(push|pr create )' "$events")" = 0
       case "$scenario" in
         unchanged)
@@ -244,8 +248,7 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
             push_other|push_multiple|gh_other|gh_host|invalid_url)
               check grep -q 'origin' "$tmp/log"
               check test "$(grep -c private-marker "$tmp/log")" = 0 ;;
-            git_dir|git_work_tree|git_common_dir)
-              check grep -Fq 'unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR' "$tmp/log" ;;
+            GIT_*) check grep -Eq "unset .*$scenario " "$tmp/log" ;;
             other_directory|copy) check grep -Fq '.github/scripts/ にありません' "$tmp/log" ;;
             local_branch|remote_branch) check grep -q 'chore/setup-repo' "$tmp/log" ;;
             ahead|other_branch) check grep -q 'main' "$tmp/log" ;;
