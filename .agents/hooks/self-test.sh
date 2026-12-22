@@ -44,7 +44,8 @@ for config in .claude/settings.json .codex/hooks.json; do
     ' "$repository_root/$config" >/dev/null && echo yes || echo no
   )"
 
-  referenced_scripts="$(grep -o '\.[A-Za-z]*/hooks/[A-Za-z0-9_-]*\.sh' "$repository_root/$config" | sort -u || true)"
+  # 一致なしだけを許し、読み取りの失敗では停止する。
+  referenced_scripts="$({ grep -o '\.[A-Za-z]*/hooks/[A-Za-z0-9_-]*\.sh' "$repository_root/$config" || [ $? = 1 ]; } | sort -u)"
   expect "$config refers to a hook script" yes "$([ -n "$referenced_scripts" ] && echo yes || echo no)"
   for script in $referenced_scripts; do
     expect "$config: $script exists" yes "$([ -f "$repository_root/$script" ] && echo yes || echo no)"
@@ -130,6 +131,28 @@ printf '<<<<<<< HEAD\n' > "$worktree/file.txt"
 expect 'stop-verify blocks markers in the worktree of the session' "2||$unresolved" "$(run_stop "$stop_in_worktree")"
 stop_in_subfolder="$(stop_in "$worktree/sub" false)"
 expect 'stop-verify blocks markers if the session is in a subfolder' "2||$unresolved" "$(run_stop "$stop_in_subfolder")"
+
+# 別のリポジトリを指す変数が残っていても、作業フォルダーのリポジトリを検査すること。
+other="$sandbox/other"
+git init -q "$other"
+printf 'resolved\n' > "$other/file.txt"
+git -C "$other" add file.txt
+for location in file stage; do
+  for variable in GIT_DIR=.git GIT_WORK_TREE= GIT_COMMON_DIR=.git GIT_INDEX_FILE=.git/index GIT_OBJECT_DIRECTORY=.git/objects; do
+    expect "stop-verify ignores ${variable%%=*} for markers in the $location" "2||$unresolved" \
+      "$(export "${variable%%=*}=$other/${variable#*=}"; run_stop "$stop_in_worktree")"
+  done
+  git -C "$worktree" add file.txt
+  printf 'resolved\n' > "$worktree/file.txt"
+done
+printf '<<<<<<< HEAD\n' > "$worktree/file.txt"
+
+# 同じ親に、CR を除いた名前の別のフォルダーがあっても取り違えないこと。
+mkdir "$sandbox/crname"
+git -C "$repository" worktree add -q --detach "$sandbox/"$'cr\rname'
+printf '<<<<<<< HEAD\n' > "$sandbox/"$'cr\rname/file.txt'
+stop_in_cr="$(stop_in "$sandbox/"$'cr\rname' false)"
+expect 'stop-verify keeps CR in the session folder' "2||$unresolved" "$(run_stop "$stop_in_cr")"
 
 crlf_jq_dir="$sandbox/crlf-jq"
 mkdir "$crlf_jq_dir"
