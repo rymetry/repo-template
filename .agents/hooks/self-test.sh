@@ -30,11 +30,11 @@ repository="$sandbox/domain"
 git init -q "$repository"
 
 repository_root="$(cd "$hooks_dir/../.." && pwd)"
-git_root='$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git rev-parse --show-toplevel)'
+git_root='$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY git rev-parse --show-cdup)'
 for config in .claude/settings.json .codex/hooks.json; do
   root="$git_root"
-  if [ "$config" = .claude/settings.json ]; then root='$CLAUDE_PROJECT_DIR'; fi
-  command="/usr/bin/env bash \"$root/.agents/hooks/stop-verify.sh\""
+  if [ "$config" = .claude/settings.json ]; then root='$CLAUDE_PROJECT_DIR/'; fi
+  command="/usr/bin/env bash \"${root}.agents/hooks/stop-verify.sh\""
   expect "$config Stop stop-verify.sh" yes "$(
     jq -se --arg command "$command" '
       length == 1 and (
@@ -152,8 +152,9 @@ for checkout in "$worktree" "$other"; do
   mkdir -p "$checkout/.agents/hooks"
   printf 'echo "started in %s"\n' "${checkout##*/}" > "$checkout/.agents/hooks/stop-verify.sh"
 done
-codex_command="/usr/bin/env bash \"$git_root/.agents/hooks/stop-verify.sh\""
-for variable in "GIT_DIR=$other/.git" "GIT_WORK_TREE=$other" "GIT_COMMON_DIR=$sandbox/missing"; do
+codex_command="/usr/bin/env bash \"${git_root}.agents/hooks/stop-verify.sh\""
+for variable in "GIT_DIR=$other/.git" "GIT_WORK_TREE=$other" "GIT_COMMON_DIR=$sandbox/missing" \
+  GIT_OBJECT_DIRECTORY=.git/objects; do
   expect "Codex ignores ${variable%%=*} to find the hook" 'started in work tree' \
     "$(export "$variable"; cd "$worktree/sub" && bash -c "$codex_command" 2>&1)"
 done
