@@ -24,7 +24,8 @@ root=$(git rev-parse --show-toplevel && printf x) || unavailable 'リポジト�
 root=${root%$'\nx'}
 # Git 管理外の写しから実行すると、写しを含む外側のリポジトリのルートが返る。
 # ハードリンクの写しはファイルどうしの比較では区別できないため、置かれたディレクトリを比べる。
-[[ "$(dirname "$0")" -ef "$root/.github/scripts" ]] ||
+script_dir=$(dirname "$0" && printf x)
+[[ "${script_dir%$'\nx'}" -ef "$root/.github/scripts" ]] ||
   unavailable 'このスクリプトは、対象のリポジトリの .github/scripts/ にありません。' \
     '対象のリポジトリのルートで、bash .github/scripts/install-pre-push.sh を実行してください。'
 cd "$root" || unavailable 'リポジトリのルートに移動できません。'

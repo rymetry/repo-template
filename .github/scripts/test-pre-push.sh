@@ -257,11 +257,13 @@ inactive '.github/scripts/ にありません'
 ln -f "../$installer" "$installer"
 inactive '.github/scripts/ にありません'
 [[ ! -e ../.git/hooks/pre-push ]] || fail 'installed by a hard link in the enclosing repository'
-mkdir -p ../tmp/scripts
-cp "../$installer" ../tmp/scripts/
 cd ..
-installer=tmp/scripts/install-pre-push.sh inactive '.github/scripts/ にありません'
-[[ ! -e .git/hooks/pre-push ]] || fail 'installed by a copy outside .github/scripts'
+for directory in tmp/scripts $'.github/scripts\n'; do
+  mkdir -p "$directory"
+  cp "$installer" "$directory/"
+  installer="$directory/install-pre-push.sh" inactive '.github/scripts/ にありません'
+  [[ ! -e .git/hooks/pre-push ]] || fail "installed by a copy in $directory"
+done
 
 # 末尾の改行だけが異なる clone が隣にあっても、対象の clone に導入する。
 git clone -q "$tmp/clone" "$tmp/clone"$'\n'
