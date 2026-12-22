@@ -172,6 +172,7 @@ for scenario in staged staged_again unstaged untracked ahead other_branch local_
       ln -s "$PWD/.github/scripts" "$other/.github/scripts"
       git -C "$other" add .github
       git -C "$other" commit -qm shared
+      git -C "$other" push -q "$remote/project.git" main
       git -C "$other" update-ref refs/remotes/origin/main HEAD ;;
     copy)
       # Git 管理外の写しから実行すると、写しを含む外側のリポジトリが見つかる。
