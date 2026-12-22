@@ -74,7 +74,17 @@ bash .github/scripts/install-pre-push.sh --check
 
 `pre-push: 有効` と表示されれば、Git が参照する場所に正本と同じ内容の実行可能なファイルがあります。`--check` は確認だけを行います。未導入や競合の場合は理由を表示し、終了コード 1 を返します。
 
+確認の対象は、スクリプトを置いたリポジトリだけです。`有効` の表示に、そのパスも出ます。`GIT_DIR`、`GIT_WORK_TREE`、`GIT_COMMON_DIR` が残るシェルでは、Git が別のリポジトリの hook を使うことがあります。`unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR` を実行してから、`git rev-parse --git-path hooks/pre-push` で参照先を確認してください。
+
 正本は [`.agents/hooks/pre-push`](.agents/hooks/pre-push) です。Git の hooks ディレクトリにコピーするので、正本がない古いブランチや、同じディレクトリを共有する別の worktree でも動きます。ブランチや worktree ごとに `core.hooksPath` を変えている場合は、この限りではありません。それぞれの環境で `git rev-parse --git-path hooks` の出力を確認してください。再実行しても同じコピーがあれば何も変更しません。正本を更新したときはコピーとの差分を確認し、以前のコピーを退避してから再実行してください。
+
+### 改行が CRLF のまま残ったとき
+
+`core.autocrlf=true` で作った以前の clone を更新しても、内容が変わらないスクリプトは CRLF のまま残り、実行できません。新しく clone してください。コミットしていない変更や push していないブランチを移し終えるまで、元の clone は残してください。
+
+1. 元の clone に独自の `pre-push` やローカルの `core.hooksPath` がないか確認します。どちらも自動では引き継がれません。
+2. 必要な設定を移し、新しい clone にある LF の正本を導入します。独自の処理があれば、[既存の hook と競合したとき](#既存の-hook-と競合したとき) の手順で正本と統合します。
+3. テスト用のリモートで `main` への更新が拒否されることを確認します。独自の拒否条件があれば、該当する push も別に試してください。
 
 ### 既存の hook と競合したとき
 
@@ -195,6 +205,7 @@ LICENSE                                # MIT License(英語 + 日本語)
 CODE_OF_CONDUCT.md                     # Contributor Covenant(日本語)
 SECURITY.md                            # 脆弱性報告ポリシー
 CONTRIBUTING.md                        # コントリビューションガイド
+.gitattributes                         # スクリプトの改行を LF に固定
 .gitignore                             # 基本的な除外ルール
 ```
 

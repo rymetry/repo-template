@@ -2,6 +2,8 @@
 # hook の判定を確かめる自己検査。失敗があれば終了コード 1 を返す。
 set -uo pipefail
 
+# 利用者の CDPATH や除外設定で、検査の結果を変えない。
+unset CDPATH
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"
 failures=0
 
@@ -19,10 +21,12 @@ expect() {
   fi
 }
 
-sandbox="$(mktemp -d)"
+sandbox="$(mktemp -d)" || exit 1
 trap 'rm -rf "$sandbox"' EXIT
+export XDG_CONFIG_HOME="$sandbox/config"
 repository="$sandbox/domain"
-git init -q "$repository"
+# 失敗したまま進むと、一時領域を含む外側のリポジトリを操作することがある。
+git init -q "$repository" || exit 1
 
 repository_root="$(cd "$hooks_dir/../.." && pwd)"
 git_root='$(git rev-parse --show-toplevel)'
@@ -32,9 +36,9 @@ for config in .claude/settings.json .codex/hooks.json; do
   command="/usr/bin/env bash \"$root/.agents/hooks/stop-verify.sh\""
   expect "$config Stop stop-verify.sh" yes "$(
     jq -se --arg command "$command" '
-      length == 1 and any(.[0].hooks.Stop[];
-        (.matcher // "") == "" and
-        any(.hooks[]; .type == "command" and .command == $command))
+      length == 1 and (
+        [.[0].hooks.Stop[] | {matcher: (.matcher // "")} + .hooks[] | select(.type == "command" and .command == $command)] |
+        any(.matcher == "") and all(.timeout | type == "number"))
     ' "$repository_root/$config" >/dev/null && echo yes || echo no
   )"
 
@@ -100,5 +104,34 @@ expect 'stop-verify reports an unreadable index' "2||$check_failed" \
   "$(GIT_INDEX_FILE="$sandbox/bad-index" run_stop "$first_stop")"
 expect 'stop-verify reports a failed check on retry' "0|{\"systemMessage\":\"$check_failed\"}|" \
   "$(GIT_INDEX_FILE="$sandbox/bad-index" run_stop "$next_stop")"
+
+# 一時リポジトリの作成に失敗したら、一時領域を含む外側のリポジトリに触れずに終了すること。
+if [ -z "${SELF_TEST_INNER-}" ]; then
+  outer="$sandbox/outer"
+  git init -q "$outer" || exit 1
+  mkdir "$outer/tmp" "$sandbox/failing-init" "$sandbox/failing-mktemp"
+  cat > "$sandbox/failing-init/git" <<'EOF'
+#!/bin/sh
+# Git と同じく、ディレクトリを作ってから失敗する。
+if [ "$1" = init ]; then
+  for directory; do :; done
+  mkdir -p "$directory"
+  exit 128
+fi
+exec "$REAL_GIT" "$@"
+EOF
+  cat > "$sandbox/failing-init/mktemp" <<'EOF'
+#!/bin/sh
+exec "$REAL_MKTEMP" -d "$OUTER/tmp/XXXXXX"
+EOF
+  printf '%s\n' '#!/bin/sh' 'exit 1' > "$sandbox/failing-mktemp/mktemp"
+  printf '%s\n' '#!/bin/sh' 'echo "git $*"' 'exit 1' > "$sandbox/failing-mktemp/git"
+  chmod +x "$sandbox/failing-init/"* "$sandbox/failing-mktemp/"*
+  export SELF_TEST_INNER=1 OUTER="$outer" REAL_GIT="$(command -v git)" REAL_MKTEMP="$(command -v mktemp)"
+  inner="$(PATH="$sandbox/failing-init:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)"
+  expect 'self-test stops if it cannot create a repository' '1||' "$?|$inner|$(git -C "$outer" ls-files)"
+  inner="$(PATH="$sandbox/failing-mktemp:$PATH" bash "$hooks_dir/self-test.sh" 2>&1)"
+  expect 'self-test stops if it cannot create a temporary directory' '1|' "$?|$inner"
+fi
 
 [ "$failures" -eq 0 ]
