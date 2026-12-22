@@ -280,20 +280,29 @@ cd "$tmp/enclosing/inner/.agents"
 for variables in 'GIT_DIR=../.git GIT_WORK_TREE=..' 'GIT_DIR=../../.git GIT_WORK_TREE=..' GIT_COMMON_DIR=../../.git; do
   export $variables
   installer="../$installer" inactive 'ありません' --check
-  bash "../$installer"
+  bash "../$installer" >"$tmp/log" 2>&1
+  grep -q '^注意: GIT_DIR' "$tmp/log" && grep -q "有効.*$(cd .. && pwd -P)" "$tmp/log" || fail "missing notice: $variables"
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
   [[ -x ../.git/hooks/pre-push && ! -e ../../.git/hooks/pre-push ]] || fail "installed according to $variables"
   rm ../.git/hooks/pre-push
 done
 
-# 改行を CRLF に変換する設定で clone しても、導入した hook が動くこと。
-cp "$root/.gitattributes" "$tmp/clone/"
-git -C "$tmp/clone" add .gitattributes
-git -C "$tmp/clone" commit -qm 'add attributes'
+# CRLF に変換した clone を更新すると、内容が同じ正本は CRLF のまま残る。動かない hook を導入しないこと。
 git clone -q -c core.autocrlf=true "$tmp/clone" "$tmp/crlf"
+cp "$root/.gitattributes" "$tmp/clone/"
+echo '# updated' >>"$tmp/clone/$installer"
+git -C "$tmp/clone" add .gitattributes "$installer"
+git -C "$tmp/clone" commit -qm 'add attributes'
 cd "$tmp/crlf"
-git remote set-url origin "$remote"
+git pull -q --ff-only
+inactive CRLF --check
+inactive CRLF
+[[ ! -e .git/hooks/pre-push ]] || fail 'installed a hook with CRLF'
+rm "$source_hook"
+git checkout -q -- "$source_hook"
 bash "$installer"
+git remote set-url origin "$remote"
+allow refs/heads/crlf "$release" origin "$release:refs/heads/crlf"
 reject main --force origin "$base:$main"
 
 # 末尾の改行だけが異なる clone が隣にあっても、対象の clone に導入する。

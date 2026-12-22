@@ -74,7 +74,23 @@ bash .github/scripts/install-pre-push.sh --check
 
 `pre-push: 有効` と表示されれば、Git が参照する場所に正本と同じ内容の実行可能なファイルがあります。`--check` は確認だけを行います。未導入や競合の場合は理由を表示し、終了コード 1 を返します。
 
+確認の対象は、スクリプトを置いたリポジトリだけです。`有効` の表示に、そのパスも出ます。`GIT_DIR`、`GIT_WORK_TREE`、`GIT_COMMON_DIR` が残るシェルでは、Git が別のリポジトリの hook を使うことがあります。`unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR` を実行してから、`git rev-parse --git-path hooks/pre-push` で参照先を確認してください。
+
 正本は [`.agents/hooks/pre-push`](.agents/hooks/pre-push) です。Git の hooks ディレクトリにコピーするので、正本がない古いブランチや、同じディレクトリを共有する別の worktree でも動きます。ブランチや worktree ごとに `core.hooksPath` を変えている場合は、この限りではありません。それぞれの環境で `git rev-parse --git-path hooks` の出力を確認してください。再実行しても同じコピーがあれば何も変更しません。正本を更新したときはコピーとの差分を確認し、以前のコピーを退避してから再実行してください。
+
+### 改行が CRLF のまま残ったとき
+
+`core.autocrlf=true` で作った以前の clone を更新すると、内容が変わらないスクリプトは CRLF のまま残り、実行できません。次の手順で LF に直します。
+
+1. `git status --short` で未コミットの変更がないことを確認します。あれば、先にコミットか退避をしてください。
+2. 次のコマンドでスクリプトを取り出し直します。
+
+   ```bash
+   git ls-files -z '*.sh' .agents/hooks/pre-push | xargs -0 rm
+   git checkout -- '*.sh' .agents/hooks/pre-push
+   ```
+
+3. もう一度導入します。CRLF の hook を導入済みなら「正本と異なります」と表示されるので、`.git/hooks/pre-push` を退避してから再実行してください。
 
 ### 既存の hook と競合したとき
 

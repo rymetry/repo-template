@@ -36,9 +36,9 @@ for config in .claude/settings.json .codex/hooks.json; do
   command="/usr/bin/env bash \"$root/.agents/hooks/stop-verify.sh\""
   expect "$config Stop stop-verify.sh" yes "$(
     jq -se --arg command "$command" '
-      length == 1 and any(.[0].hooks.Stop[];
-        (.matcher // "") == "" and
-        any(.hooks[]; .type == "command" and .command == $command and (.timeout | type == "number")))
+      length == 1 and (
+        [.[0].hooks.Stop[] | {matcher: (.matcher // "")} + .hooks[] | select(.type == "command" and .command == $command)] |
+        any(.matcher == "") and all(.timeout | type == "number"))
     ' "$repository_root/$config" >/dev/null && echo yes || echo no
   )"
 

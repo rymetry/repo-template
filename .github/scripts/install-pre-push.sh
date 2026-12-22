@@ -4,6 +4,9 @@ set -euo pipefail
 # git config だけが参照する変数。残すと Git が実際に使う core.hooksPath を見落とす。
 unset GIT_CONFIG
 # スクリプトを置いたリポジトリだけを対象にする。残すと別のリポジトリや、相対パスなら cd 後の別の場所を指す。
+if [[ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}${GIT_COMMON_DIR+x}" ]]; then
+  echo '注意: GIT_DIR、GIT_WORK_TREE、GIT_COMMON_DIR を外して確認します。設定が残るシェルでは、Git が別のリポジトリの hook を使うことがあります。unset してから、git rev-parse --git-path hooks/pre-push で参照先を確認してください。' >&2
+fi
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 # 相対パスへの cd が別の場所に移動するのを防ぐ。
 unset CDPATH
@@ -45,6 +48,10 @@ common=${common%$'\nx'}
 hooks=$common/hooks
 target=$hooks/pre-push
 [[ -f "$source_hook" && ! -L "$source_hook" ]] || unavailable "正本 $source_hook が通常ファイルではありません。"
+if grep -q $'\r' "$source_hook"; then
+  unavailable "正本 $source_hook の改行が CRLF のため、実行できません。" \
+    "git status --short で未コミットの変更がないことを確かめ、rm $source_hook && git checkout -- $source_hook で取り出し直してから、再実行してください。"
+fi
 reject_links() {
   [[ ! -L "$hooks" && ! -L "$target" ]] || unavailable 'hooks または pre-push がシンボリックリンクです。リンク先を確認し、README の手順で手動で統合してください。'
 }
@@ -70,4 +77,4 @@ fi
 [[ "$(git rev-parse --git-path hooks)" -ef "$hooks" ]] || unavailable "Git が $hooks を参照していません。core.hooksPath を確認してください。"
 # 導入中に hooks がリンクに替わったら、有効とみなさない。
 reject_links
-echo "pre-push: 有効 ($target)"
+echo "pre-push: 有効 ($target) リポジトリ: $root"
