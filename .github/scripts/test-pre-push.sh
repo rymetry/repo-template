@@ -166,7 +166,10 @@ for scenario in existing custom; do
     reason=core.hooksPath
     inactive "$reason"
     GIT_CONFIG=/dev/null inactive "$reason"
-    grep -q '共有する場所には直接置かない' "$tmp/log" || fail 'shared hooks directory instructions'
+    grep -q '^指定先をこのリポジトリだけが使い、pre-push もない場合は、.*コピー' "$tmp/log" ||
+      fail 'instructions for an empty dedicated hooks directory'
+    grep -q '^既存の pre-push がある場合や、複数のリポジトリで共有する場合は、.*README の例.*手動で統合' "$tmp/log" ||
+      fail 'instructions for an existing hook or a shared hooks directory'
     [[ ! -e "$hook" ]] || fail 'installed in custom hooks directory'
   else
     reason=既存
@@ -288,6 +291,10 @@ for variables in 'GIT_DIR=../.git GIT_WORK_TREE=..' 'GIT_DIR=../../.git GIT_WORK
   [[ -x ../.git/hooks/pre-push && ! -e ../../.git/hooks/pre-push ]] || fail "installed according to $variables"
   rm ../.git/hooks/pre-push
 done
+# 利用者の CDPATH があっても、cd が外側のリポジトリに移動しないこと。
+cd ..
+CDPATH=.. bash "$installer"
+[[ -x .git/hooks/pre-push && ! -e ../.git/hooks/pre-push ]] || fail 'installed according to CDPATH'
 
 # CRLF に変換した clone を更新すると、内容が同じ正本は CRLF のまま残る。動かない hook を導入しないこと。
 git clone -q -c core.autocrlf=true "$tmp/clone" "$tmp/crlf"

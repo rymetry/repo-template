@@ -12,7 +12,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 unset CDPATH
 
 source_hook=.agents/hooks/pre-push
-integrate='退避した hook と正本の両方に、同じ引数と標準入力の全行を渡すよう手動で統合してください。'
+integrate='既存の hook と正本の両方に、同じ引数と標準入力の全行を渡すよう手動で統合してください。'
 
 unavailable() {
   echo "pre-push: 未導入。$1" >&2
@@ -48,7 +48,9 @@ fi
 
 if git config --get core.hooksPath >/dev/null; then
   unavailable 'core.hooksPath が設定されています。' \
-    "既存の設定を保ち、指定先に $source_hook を手動で導入してください。複数のリポジトリで共有する場所には直接置かないでください。既存の hook があれば退避し、$integrate"
+    "既存の設定を保ち、README の「既存の hook と競合したとき」に従って手動で導入してください。
+指定先をこのリポジトリだけが使い、pre-push もない場合は、$source_hook を pre-push としてコピーし、実行権限を付けてください。
+既存の pre-push がある場合や、複数のリポジトリで共有する場合は、上書きしたり直接置いたりせず、README の例に沿って、$integrate"
 elif [[ $? != 1 ]]; then
   unavailable 'core.hooksPath の設定を確認できません。'
 fi
@@ -77,7 +79,7 @@ fi
 
 if [[ ! -f "$target" ]] || ! cmp -s "$source_hook" "$target"; then
   unavailable "既存の $target が正本と異なります。" \
-    "以前の正本のコピーなら、差分を確認して退避し、再実行してください。別の hook なら退避し、$integrate"
+    "以前の正本のコピーなら、差分を確認して退避し、再実行してください。別の hook なら、README の例に沿って、$integrate"
 fi
 [[ -x "$target" ]] || unavailable "$target に実行権限がありません。" "内容を確認し、手動で chmod +x \"$target\" を実行してください。"
 [[ "$(git rev-parse --git-path hooks)" -ef "$hooks" ]] || unavailable "Git が $hooks を参照していません。core.hooksPath を確認してください。"
