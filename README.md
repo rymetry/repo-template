@@ -99,7 +99,7 @@ bash .github/scripts/install-pre-push.sh --check
 
 husky や lefthook のような hook の管理ツールを使う場合は、下の手順を使わず、ツールの設定から正本を呼び出してください。ツールが hook を作り直すと、保護が外れるためです。導入したあとにツールを足した場合も同じです。
 
-- **husky**：`.husky/pre-push` の先頭に `.agents/hooks/pre-push "$@"` と書きます。標準入力を読む処理がほかにあれば、代わりに、手順 2 の例の 2 行目以降を先頭に書き、`project=` の行を `project=.agents/hooks/pre-push` に替えます。
+- **husky**：`.husky/pre-push` の先頭に `.agents/hooks/pre-push "$@"` と書きます。標準入力を読む処理がほかにあれば、代わりに、手順 2 の例の 2 行目以降を先頭に書き、`_guard_hook=` の行を `_guard_hook=.agents/hooks/pre-push` に替えます。
 - **lefthook**：`scripts` に、正本を呼び出すスクリプトを `use_stdin: true` で登録します。`commands` は、変わるファイルがない push では実行されません。
 
 どちらも、ツールの設定がない古いブランチや、husky を実行していない worktree では動きません。
@@ -114,19 +114,20 @@ husky や lefthook のような hook の管理ツールを使う場合は、下�
 
 2. 配置先の `pre-push` に、次の処理を足します。
 
-   - **実行権限のある `pre-push` がある場合**：1 行目（`#!`）の直後に、2 行目以降を足します。`sh`、`bash`、`zsh` のスクリプトでなければ、既存の処理の前に同じことを行うよう、その言語で書きます。
+   - **実行権限のある `pre-push` がある場合**：1 行目（`#!`）の直後に、2 行目以降を足します。`sh`、`bash`、`zsh` のスクリプトでなければ、既存の処理の前に同じことを行うよう、その言語で書きます。正本が拒否した push では、既存の処理は動きません。
    - **ない場合**：次の内容で作り、実行権限を付けます。実行権限のない `pre-push` は、Git が使っていないファイルです。権限を付けると中の処理も動き出すため、別の名前で残してから作ります。
 
    ```sh
    #!/bin/sh
    # 正本が標準入力を読み切るため、保存して、この下の既存の処理にも渡す。
+   # 変数はこの下の処理にも見えるため、重ならない名前にする。
    case "${0##*/}" in pre-push*)
-     project=$(git rev-parse --git-common-dir)/pre-push.project || exit 1
-     if [ -e "$project" ]; then
-       updates=$(mktemp) && cat >|"$updates" || exit 1
-       "$project" "$@" <"$updates" || { rm -f "$updates"; exit 1; }
-       exec <"$updates"
-       rm -f "$updates"
+     _guard_hook=$(git rev-parse --git-common-dir)/pre-push.project || exit 1
+     if [ -e "$_guard_hook" ]; then
+       _guard_updates=$(mktemp) && cat >|"$_guard_updates" || exit 1
+       "$_guard_hook" "$@" <"$_guard_updates" || { rm -f "$_guard_updates"; exit 1; }
+       exec <"$_guard_updates"
+       rm -f "$_guard_updates"
      fi ;;
    esac
    ```
