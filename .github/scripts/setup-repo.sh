@@ -5,9 +5,23 @@ command -v gh >/dev/null 2>&1 || { echo "❌ gh CLI が必要です: https://cli
 gh auth status >/dev/null 2>&1 || { echo "❌ gh auth login を先に実行してください"; exit 1; }
 command -v git >/dev/null 2>&1 || { echo "❌ git が必要です"; exit 1; }
 
+# 対象を誤ると別のリポジトリの GitHub 設定を変えるため、スクリプトを置いたリポジトリ以外では停止する。
+# ステージ、オブジェクト、ブランチの保存先が残っていても、別のリポジトリやこのリポジトリが壊れる。
+if [[ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}${GIT_COMMON_DIR+x}${GIT_INDEX_FILE+x}${GIT_OBJECT_DIRECTORY+x}${GIT_ALTERNATE_OBJECT_DIRECTORIES+x}${GIT_REFERENCE_BACKEND+x}" ]]; then
+  echo "Git の環境変数が、別のリポジトリを指していることがあります。unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_REFERENCE_BACKEND を実行してから、再実行してください。" >&2
+  exit 1
+fi
 # $(...) は末尾の改行を除くため、改行で終わる名前を x で保つ。
 root=$(git rev-parse --show-toplevel && printf x)
-cd "${root%$'\nx'}"
+root=${root%$'\nx'}
+script_dir=$(dirname -- "$0" && printf x)
+script_dir=${script_dir%$'\nx'}
+# リンクで共有したディレクトリは、別のリポジトリにあっても同じ場所と判定されるため、2 階層上も照合する。
+if [[ ! "$script_dir" -ef "$root/.github/scripts" || ! "$script_dir/../.." -ef "$root" ]]; then
+  echo "このスクリプトは、対象のリポジトリの .github/scripts/ にありません。設定するリポジトリのルートで、bash .github/scripts/setup-repo.sh を実行してください。" >&2
+  exit 1
+fi
+cd "$root"
 repo_url=$(gh repo view --json url -q .url)
 if [[ ! "$repo_url" =~ ^https://([[:alnum:].-]+(:[0-9]+)?)/([[:alnum:]_.-]+/[[:alnum:]_.-]+)$ ]]; then
   echo "gh の対象リポジトリの URL を確認できません。" >&2

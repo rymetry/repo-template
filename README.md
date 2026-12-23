@@ -11,6 +11,8 @@ gh repo create my-new-project --template rymetry/repo-template --public --clone
 cd my-new-project
 ```
 
+無料プランで非公開にする場合も、公開で作成してください。ブランチ保護を使えないと、手順 2 が途中で止まります。手順 2 で作られる PR をマージしてから非公開に変え、プロジェクトのコードや情報はそのあとに追加します。非公開にすると[ブランチ保護は使えない](https://docs.github.com/ja/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)ので、`main` への直接 push を防ぐのは clone ごとの hook だけになります。CI の成功もマージの条件ではなくなり、Dependabot の PR は CI の結果を待たずに自動でマージされることがあります。避ける場合は `.github/workflows/dependabot-auto-merge.yml` を削除してください。
+
 ### 2. セットアップスクリプトを実行
 
 clone 直後の `main` で実行します。未コミットの変更、未追跡ファイル、または `origin/main` とのずれがある場合は、設定を変更する前に停止します。
@@ -22,6 +24,8 @@ bash .github/scripts/setup-repo.sh
 ```
 
 この clone に [main への直接 push を防ぐ hook](#main-への直接-push-を防ぐ) を導入します。既存の hook や設定と競合した場合は、未導入の理由を表示して GitHub の設定を続けます。
+
+設定するのは、スクリプトを置いたリポジトリだけです。`GIT_DIR` や `GIT_INDEX_FILE` のように、Git の参照先を変える環境変数が設定されたシェルや、別のリポジトリのフォルダーから実行すると、何も変更せずに停止します。
 
 置換する箇所があれば、スクリプトが `chore/setup-repo` ブランチに `LICENSE` と `SECURITY.md` の変更だけをコミットして push し、`main` への PR を作ります。PR の差分と CI を確認してマージし、次のコマンドで手元の `main` を更新してください。
 
