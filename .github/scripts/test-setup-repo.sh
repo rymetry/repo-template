@@ -76,6 +76,9 @@ state() {
   for repository in . "$tmp/$scenario-other"; do
     [[ -d "$repository" ]] || continue
     git -C "$repository" status --porcelain --branch || return
+    # 通常のファイル以外も比べる。リンクはリンク先、ファイルは実行権限の有無を含める。
+    find "$repository" ! -path './.git/objects/*' \
+      \( -type l -exec readlink {} + -o -type d -o -perm -u=x \) -print | sort || return
     find "$repository" -type f ! -path '*/.git/index' ! -path './.git/objects/*' -exec cksum {} + |
       sort || return
   done
