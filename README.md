@@ -97,14 +97,14 @@ bash .github/scripts/install-pre-push.sh --check
 
 #### 統合の例
 
-husky や lefthook のような hook の管理ツールを使う場合は、下の手順を使わず、ツールの設定から正本を呼び出してください。hook を改名すると動かなくなったり、あとで作り直されて保護が外れたりするためです。導入したあとにツールを足した場合も同じです。
+husky や lefthook のような hook の管理ツールを使う場合は、下の手順を使わず、ツールの設定から正本を呼び出してください。ツールが hook を作り直すと、保護が外れるためです。導入したあとにツールを足した場合も同じです。
 
-- **husky**：`.husky/pre-push` に `.agents/hooks/pre-push "$@"` と書きます。標準入力を読む処理がほかにあれば、一時ファイルに保存して両方に渡します。このファイルは `sh` で動くため、手順 3 のような bash の書き方は使えません。
+- **husky**：`.husky/pre-push` に `.agents/hooks/pre-push "$@"` と書きます。標準入力を読む処理がほかにあれば、手順 2 の例のように、保存して両方に渡します。
 - **lefthook**：`scripts` に、正本を呼び出すスクリプトを `use_stdin: true` で登録します。`commands` は、変わるファイルがない push では実行されません。
 
 どちらも、ツールの設定がない古いブランチや、husky を実行していない worktree では動きません。
 
-ツールを使わない場合は、手順 1 を対象の clone ごとに、手順 2 と 3 を配置先ごとに 1 回だけ行います。配置先の `pre-push` がすでに手順 3 の内容なら、手順 1 だけを行ってください。手順 2 を繰り返すと、退避した既存の hook が失われます。
+ツールを使わない場合は、手順 1 を対象の clone ごとに、手順 2 を配置先ごとに 1 回行います。既存の hook の名前と場所は変えません。名前や場所によって動作が変わる hook があるためです。
 
 1. 対象のリポジトリのルートで、正本を `.git` の直下にコピーします。`.git/hooks` は、リンクでほかのリポジトリと共有していることや、存在しないことがあるため使いません。正本は、このコピーがあるリポジトリとその worktree でだけ動きます。正本を更新したときも、clone ごとにコピーし直してください。
 
@@ -112,23 +112,22 @@ husky や lefthook のような hook の管理ツールを使う場合は、下�
    install -m 755 .agents/hooks/pre-push "$(git rev-parse --git-common-dir)/pre-push.project"
    ```
 
-2. コピーできたら、配置先の既存の hook を、同じディレクトリで `pre-push.existing` に改名します。
-3. 配置先に次の内容の `pre-push` を作り、実行権限を付けます。既存の hook がなければ、`pre-push.existing` の行を除いてください。
+2. 配置先の `pre-push` に、次の処理を足します。
 
-   ```bash
-   #!/usr/bin/env bash
-   # どちらかが失敗したら push を止める。
-   set -euo pipefail
+   - **実行権限のある `pre-push` がある場合**：1 行目（`#!`）の直後に、2 行目以降を足します。シェルスクリプトでなければ、既存の処理の前に同じことを行うよう、その言語で書きます。
+   - **ない場合**：次の内容で作り、実行権限を付けます。実行権限のない `pre-push` は、Git が使っていないファイルです。権限を付けると中の処理も動き出すため、別の名前で残してから作ります。
 
-   # 先に動く hook が標準入力を読み切るため、保存して両方に渡す。
-   updates=$(mktemp)
-   trap 'rm -f "$updates"' EXIT
-   cat >"$updates"
-
-   "$(dirname -- "$0")/pre-push.existing" "$@" <"$updates"
-   project=$(git rev-parse --git-common-dir)/pre-push.project
-   if [[ -e "$project" ]]; then
-     "$project" "$@" <"$updates"
+   ```sh
+   #!/bin/sh
+   # 正本が標準入力を読み切るため、保存して、この下の既存の処理にも渡す。
+   if [ "${0##*/}" = pre-push ]; then
+     project=$(git rev-parse --git-common-dir)/pre-push.project || exit 1
+     if [ -e "$project" ]; then
+       updates=$(mktemp) && cat >"$updates" || exit 1
+       "$project" "$@" <"$updates" || { rm -f "$updates"; exit 1; }
+       exec <"$updates"
+       rm -f "$updates"
+     fi
    fi
    ```
 

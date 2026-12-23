@@ -12,7 +12,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
 unset CDPATH
 
 source_hook=.agents/hooks/pre-push
-integrate='退避した hook と正本の両方に、同じ引数と標準入力の全行を渡すよう手動で統合してください。'
+integrate='既存の hook と正本の両方に、同じ引数と標準入力の全行を渡すよう手動で統合してください。'
 
 unavailable() {
   echo "pre-push: 未導入。$1" >&2
@@ -79,7 +79,7 @@ fi
 
 if [[ ! -f "$target" ]] || ! cmp -s "$source_hook" "$target"; then
   unavailable "既存の $target が正本と異なります。" \
-    "以前の正本のコピーなら、差分を確認して退避し、再実行してください。別の hook なら退避し、$integrate"
+    "以前の正本のコピーなら、差分を確認して退避し、再実行してください。別の hook なら、README の例に沿って、$integrate"
 fi
 [[ -x "$target" ]] || unavailable "$target に実行権限がありません。" "内容を確認し、手動で chmod +x \"$target\" を実行してください。"
 [[ "$(git rev-parse --git-path hooks)" -ef "$hooks" ]] || unavailable "Git が $hooks を参照していません。core.hooksPath を確認してください。"
