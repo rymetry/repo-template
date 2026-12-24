@@ -183,15 +183,16 @@ husky や lefthook のような hook の管理ツールを使う場合は、下�
 
 `mutator` と `mutation-test-loop` は、パッケージに同梱されたスキルの写しです。
 
-1. Dependabot が月次で `@mizchi/mutator` の更新 PR を出します。
-2. `dependabot-auto-merge.yml` が、PR ブランチ上で写しとライセンスを直してコミットします。
-3. スキル(エージェントへの指示)の差分を確認し、手動でマージします。この更新は、patch / minor でも自動マージの対象外です。
-4. マージ後の `main` の CI が、写しとインストール済みパッケージのずれを検査します。
+1. Dependabot が週次で `@mizchi/mutator` を調べ、新しい版の更新 PR を出します。公開から 3 日未満の版は、[Dependabot の既定の待機期間](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#cooldown-)により対象になりません。
+2. スキルかライセンスに変更があれば、`dependabot-auto-merge.yml` が PR ブランチ上で写しを直してコミットします。
+3. スキル(エージェントへの指示)の差分を確認します。
+4. 写しを直したコミットがあれば、PR の **Approve workflows to run** を押して CI を動かします。CI の `check` が、写しとインストール済みパッケージのずれを検査します。
+5. 最新のコミットで `check` が成功したら、手動でマージします。この更新は、patch / minor でも自動マージの対象外です。
 
-- 写しを直したコミットには、PR の CI の結果が付きません(ワークフローのトークンによる push は CI を起動しないため)。Dependabot の元のコミットでは写しの検査が失敗しますが、写しを直したコミットが続いていれば問題ありません。写しを直したコミットがなく `auto-merge` のジョブが失敗している場合は、ログのメッセージに従って直してください。
-- ブランチ保護で CI を必須にしているため、チェックが付かないこの PR は通常の手順ではマージできません。管理者としてマージするか、手元で空のコミットを push して CI を起動してください。空のコミットのメッセージに `[dependabot skip]` を付けると、Dependabot はその PR のリベースを続けられます(付けないと、以後リベースしなくなります)。
+- 写しを直したコミットの CI は、[承認するまで動きません](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)。ワークフローのトークンで push するためです。
+- Dependabot の元のコミットでは写しの検査が失敗しますが、写しを直したコミットが続いていれば問題ありません。写しを直したコミットがなく `auto-merge` のジョブが失敗している場合は、ログのメッセージに従って直してください。
 - 写すスキルは `sync-skills.sh` の一覧で決めています。パッケージに一覧にないスキルが同梱されたとき、写しているスキルがパッケージから消えたとき、`.claude/skills/` のリンクが正しくないときは、同期も検査も失敗します。新しいスキルは中身を確認し、写すなら `skills_to_sync`、写さないなら `skills_to_skip` に足してください。
-- 手元で直すときは `bash .github/scripts/sync-skills.sh` を実行します。
+- 手元で直すときは `bash .github/scripts/sync-skills.sh` を実行します。Dependabot の PR ブランチに push する場合は、コミットメッセージに `[dependabot skip]` を付けてください。付けないと、Dependabot はその PR をリベースしなくなります。
 
 ### JS / TS 以外のプロジェクトで外すもの
 
