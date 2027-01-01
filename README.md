@@ -62,8 +62,6 @@ git pull --ff-only
 pnpm install
 ```
 
-`@mizchi/mutator` のスキルの承認を待っているという案内が出ても、`pnpm approve` で承認しないでください。このリポジトリはスキルを[写しで管理](#スキルの更新)しているため、承認すると同じスキルが二重になります。
-
 ### 4. README と AGENTS.md を書き換える
 
 - このファイルをプロジェクト固有の内容に置き換えてください。「[main への直接 push を防ぐ](#main-への直接-push-を防ぐ)」の節は、導入スクリプトの案内が参照するので残してください。
@@ -202,7 +200,7 @@ husky や lefthook のような hook の管理ツールを使う場合は、下�
 
 mutator は Node.js 24 以上と、Vitest・Jest・Bun のいずれかのテストが必要です。使わない場合は次を削除してください。
 
-- `package.json`、`pnpm-lock.yaml`
+- `package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`
 - `.agents/skills/mutator/`、`.agents/skills/mutation-test-loop/` と、`.claude/skills/` の同名のリンク
 - `.github/scripts/sync-skills.sh`
 - `.github/dependabot.yml` の npm の設定
@@ -247,6 +245,7 @@ CLAUDE.md                              # Claude Code 用に AGENTS.md を取り�
     sync-skills.sh                     # パッケージ同梱のスキルを写す
 package.json                           # mutator(変異テスト)
 pnpm-lock.yaml
+pnpm-workspace.yaml                    # pnpm の設定(同梱スキルのリンクを無効化)
 LICENSE                                # MIT License(英語 + 日本語)
 CODE_OF_CONDUCT.md                     # Contributor Covenant(日本語)
 SECURITY.md                            # 脆弱性報告ポリシー
