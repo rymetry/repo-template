@@ -1,0 +1,4 @@
+# 同梱のスキルは .agents/skills/ の写しで管理する。pnpm にもリンクさせると二重になる。
+permissions:
+  '@mizchi/mutator':
+    skills: false
