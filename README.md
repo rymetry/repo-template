@@ -183,7 +183,7 @@ husky や lefthook のような hook の管理ツールを使う場合は、下�
 
 ### スキルの更新
 
-`mutator` と `mutation-test-loop` は、パッケージに同梱されたスキルの写しです。
+`mutator` と `mutation-test-loop` は、パッケージに同梱されたスキルの写しです。二重にならないよう、pnpm によるリンクは `pnpm-workspace.yaml` で無効にしています。
 
 1. Dependabot が週次で `@mizchi/mutator` を調べ、新しい版の更新 PR を出します。公開から 3 日未満の版は、[Dependabot の既定の待機期間](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#cooldown-)により対象になりません。
 2. スキルかライセンスに変更があれば、`dependabot-auto-merge.yml` が PR ブランチ上で写しを直してコミットします。
