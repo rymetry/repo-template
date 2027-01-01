@@ -56,9 +56,13 @@ git pull --ff-only
 
 ### 3. 依存パッケージをインストールする
 
+先に、pnpm 12 を [npm かインストールスクリプト](https://pnpm.io/installation)で入れてください。古い pnpm や Corepack は、`package.json` で指定した版への切り替えに失敗することがあります。
+
 ```bash
 pnpm install
 ```
+
+`@mizchi/mutator` のスキルの承認を待っているという案内が出ても、`pnpm approve` で承認しないでください。このリポジトリはスキルを[写しで管理](#スキルの更新)しているため、承認すると同じスキルが二重になります。
 
 ### 4. README と AGENTS.md を書き換える
 
