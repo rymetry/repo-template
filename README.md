@@ -60,6 +60,8 @@ git pull --ff-only
 pnpm install
 ```
 
+スタンドアロン版（単体の実行ファイル）の pnpm 10.22.0 以前と Corepack 0.34.4 以前は、`package.json` で指定した pnpm 12 に切り替えられず失敗します。その場合は、[公式の手順](https://pnpm.io/installation)で pnpm か Corepack を更新してから実行してください。
+
 `@mizchi/mutator` のスキルの承認を待っているという案内が出ても、`pnpm approve` で承認しないでください。このリポジトリはスキルを[写しで管理](#スキルの更新)しているため、承認すると同じスキルが二重になります。
 
 ### 4. README と AGENTS.md を書き換える
